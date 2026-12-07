@@ -1,4 +1,6 @@
 import {readFileSync,writeFileSync} from 'node:fs';
+import {actor,weightHash} from './learned-policy.mjs';
+import {loadModel} from './selfplay.mjs';
 import {runGame,fight} from './engine.mjs';
 import {planner,baseline,greedy} from './agents.mjs';
 import {label} from './stock.mjs';
@@ -32,6 +34,7 @@ function seaEvent(e){
 function show(g,seat,focus){
   const d=g.draft[seat];
   console.log('种子 '+g.seed+' | '+g.ruleset+' | 观察 '+(seat+1)+' 号位（'+d.policy+'）');
+  if(g.learning)console.log('自博弈模型：'+g.learning.games+' 局训练，权重 '+g.learning.sha256.slice(0,12));
   if(g.activeTribes)console.log('本局种族：'+(g.activeTribes.join('、')||'仅中立'));
   console.log('选英雄：'+d.offer.map(hero).join(' / ')+' → '+hero(d.hero));
   if(focus>g.turns)throw Error('本局共 '+g.turns+' 回合');
@@ -123,7 +126,15 @@ try{
     console.log(TOUCH.name+' | '+TOUCH.tier+'星酒馆法术 | 随机将酒馆中一个普通随从变成金色。');
   }else if(cmd==='game'||cmd==='replay'){
     let seat=num('seat',1,1,8)-1, focus=num('round',0,0,60);
-    const g=cmd==='game'?runGame(seed,Array(8).fill(planner),{auditStock:args.includes('--audit-stock'),activeTribes}):JSON.parse(readFileSync(opt('in','example-replay.json'),'utf8'));
+    let g;
+    if(cmd==='game'){
+      const mode=opt('policy','learned');if(!['learned','planner'].includes(mode))throw Error('策略选项为 learned 或 planner');
+      if(mode==='planner'&&args.includes('--model'))throw Error('--model 仅用于 learned 策略');
+      const model=mode==='learned'?loadModel(opt('model',new URL('./trained-model.json',import.meta.url))):null;
+      const seats=Array.from({length:8},()=>model?actor(model):planner);
+      g=runGame(seed,seats,{auditStock:args.includes('--audit-stock'),activeTribes});
+      if(model)g.learning={games:model.games,schema:model.schema,sha256:weightHash(model)};
+    }else g=JSON.parse(readFileSync(opt('in','example-replay.json'),'utf8'));
     if(args.includes('--quilboars')){
       const moments=g.history.flatMap(h=>h.recruit.map(r=>({h,r})));
       const x=moments.find(({r})=>r.decisions.some(d=>d.events.some(e=>e.type==='gem-power')))??moments.find(({r})=>r.decisions.some(d=>d.events.some(e=>e.type==='blood-gem'||e.type==='gem-gain')));
