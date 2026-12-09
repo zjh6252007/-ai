@@ -2,6 +2,7 @@ import {QUILBOARS,GOLEM} from './quilboar.mjs';
 import {DEMONS,FODDER} from './demon-cards.mjs';
 import {dealFodder,enchantShopCard} from './demons.mjs';
 import {NEUTRALS,TRIBES,tribeList,lobby} from './neutral.mjs';
+import {powerOf} from './hero-roster.mjs';
 import {CARDS} from './rules.mjs';
 import {isSpell,UNDEAD,HAND,SKELETON} from './undead.mjs';
 import {PIRATES,minion} from './pirate-cards.mjs';
@@ -18,7 +19,7 @@ const template=new Map([...CARDS,...UNDEAD,...PIRATES,...NEUTRALS,...QUILBOARS,.
 export const sevens=active=>[...template.values()].filter(c=>c.tier===7&&lobby({...c,tier:6},active));
 export const baseOf=c=>template.get(c.name);
 export function plain(c){const b=baseOf(c);if(!b)throw Error('Missing template '+c.name);return {...b,stockCopies:0};}
-export const tavernSpells=(tier,active=TRIBES,paired=false)=>SPELLS.filter(c=>c.tier<=tier&&eligibleSpell(c,active,paired));
+export const tavernSpells=(tier,active=TRIBES,paired=false,heroes=true)=>SPELLS.filter(c=>c.tier<=tier&&(heroes||c.tag!=='identity')&&eligibleSpell(c,active,paired));
 export const weight=u=>u.stockCopies??(u.kind==='token'||u.tier===7?0:u.golden?3:1);
 export const label=u=>(u.golden?'金色·':'')+u.name;
 export const owned=(p,u)=>[...p.board,...p.hand].filter(x=>!x.golden && x.name===u.name).length;
@@ -75,12 +76,15 @@ export function clearShop(p,stock){
   for(const u of p.shop)stock.put(u);
   p.shop=[];
 }
-export function fillShop(p,stock,r,{refresh=!p.shop.length,log=()=>{},onlySpells=false,tribes=null}={}){
+export function fillShop(p,stock,r,{refresh=!p.shop.length,log=()=>{},onlySpells=false,tribes=null,higher=0}={}){
   const existing=p.shop.filter(u=>isSpell(u)&&!u.extra),extras=p.shop.filter(u=>u?.extra);
   p.shop=p.shop.filter(minion);
-  const size=[0,3,4,4,5,5,6][p.tier];
-  const pool=tavernSpells(p.tier,stock.active,!!p.partner);
+  const size=[0,3,4,4,5,5,6][p.tier]-Number(powerOf(p)==='sindragosa');
+  const pool=tavernSpells(p.tier,stock.active,!!p.partner,p.heroes);
   if(onlySpells){if(refresh)p.fodderQueue?.shift();p.shop=Array.from({length:size+1},()=>({...pick(pool,r)}));return;}
+  for(let n=0;n<higher&&p.shop.length<size;n++){
+    const c=stock.draw(c=>c.tier===Math.min(6,p.tier+1),r);if(!c)break;p.shop.push(enchantShopCard(p,c));
+  }
   if(refresh)dealFodder(p,size,r,log);
   const minionSlots=tribes?size+1:size-Math.max(0,existing.length-1);
   while(p.shop.length<minionSlots){

@@ -3,7 +3,8 @@ import {isDragon} from './dragon-cards.mjs';
 import {endUnit,hasEnd} from './end-turn.mjs';
 import {isBoar,giveGems,gemsOn,boarCry,improve,spellOnWitch,gained} from './quilboar.mjs';
 import {kw,FORT,GEM,maxRepeat,deathRepeat,grant,types,spellBuff,spellBonus} from './neutral.mjs';
-import {applyPerk,shuffled,pick,HEROES} from './rules.mjs';
+import {HEROES,powerOf} from './hero-roster.mjs';
+import {shuffled,pick} from './rules.mjs';
 import {acquire,merge,resolveChoice,plain,tavernSpells,sevens} from './stock.mjs';
 import {RITUAL,TOMBS,SKELETON,isSpell,isUndead,battlecry,visible} from './undead.mjs';
 import {died,deathrattle,rebornOf,summoned,multi} from './triggers.mjs';
@@ -19,7 +20,7 @@ import {elementCry,elementPlayed,elementSpend} from './elementals.mjs';
 import {coilerSpawnFrom,hasRattle} from './triggers.mjs';
 import {beastCry,beastAura,scarabChoice} from './beasts.mjs';
 import {isBeast} from './beast-cards.mjs';
-import {demonCry,demonPlayed,onTavernCast,afterTavernCast,consume,feedWaiting,heroDamage,improveShop} from './demons.mjs';
+import {demonCry,demonPlayed,onTavernCast,afterTavernCast,consume,feedWaiting,heroDamage,improveShop,enchantShopCard} from './demons.mjs';
 export function effectActions(v){
   const out=[];
   v.hand.forEach((u,i)=>{
@@ -66,7 +67,7 @@ export function effectActions(v){
       v[zone].forEach((x,j)=>{if(isUndead(x)&&!(zone==='board'&&j===i))out.push(['activate',i,zone,j].join(':'));});
   });return out;
 }
-export function tavernContext(p,r,stock,events,turn){
+export function tavernContext(p,r,stock,events,turn,onPlay){
   const add=()=>entered(p.board,r),log=e=>events.push(e);
   const ctx={p,r,combat:false,live:()=>p.board,log:(type,u,extra={})=>events.push({type,source:u.name,...extra}),
     aura(n,u,type){p.undeadAtk=(p.undeadAtk??0)+n;this.log(type,u,{amount:n,total:p.undeadAtk});},
@@ -121,7 +122,7 @@ export function tavernContext(p,r,stock,events,turn){
       }
       if(!p.choices?.length||p.hp<=0)break;
       const pending=p.choices.shift(),kind=pending.kind??pending;
-      if(p.hand.length>=10&&!['power','scrapMagnet','chameleon'].includes(kind)){events.push({type:'reward-burned',kind});continue;}
+      if(p.hand.length>=10&&!['heroPower','scrapMagnet','chameleon'].includes(kind)){events.push({type:'reward-burned',kind});continue;}
       const tier=kind==='triple'?Math.min(6,p.tier+1):kind.startsWith('tier:')?Number(kind.split(':')[1]):p.tier;
       if(kind==='chameleon'){
         if(!p.board.includes(pending.source))continue;
@@ -134,8 +135,10 @@ export function tavernContext(p,r,stock,events,turn){
         p.discover=stock.discover(tier,r,c=>isMech(c)&&c.tier<=tier);
         if(!p.discover.length)continue;
         p.scrapHost=host;
-      }else if(kind==='spell')p.discover=shuffled(tavernSpells(tier,stock.active,!!p.partner),r).slice(0,3).map(c=>({...c}));
-      else if(kind==='power')p.discover=shuffled(HEROES.filter(h=>h.id!==(p.power??p.hero)),r).slice(0,3).map(h=>({id:h.id,kind:'power',name:h.name,stockCopies:0}));
+      }else if(kind==='heroPower'){
+        if(p.heroes===false)continue;
+        p.discover=shuffled(HEROES.filter(h=>h.id!==powerOf(p)),r).slice(0,3).map(h=>({id:h.id,kind:'power',name:h.power,stockCopies:0}));
+      }else if(kind==='spell')p.discover=shuffled(tavernSpells(tier,stock.active,!!p.partner,p.heroes),r).slice(0,3).map(c=>({...c}));
       else if(kind==='ascend')p.discover=shuffled(sevens(stock.active),r).slice(0,3).map(c=>({...c,stockCopies:0}));
       else if(kind==='majority'){
         const counts=new Map();for(const t of p.board.flatMap(types))counts.set(t,(counts.get(t)??0)+1);
@@ -151,7 +154,7 @@ export function tavernContext(p,r,stock,events,turn){
   }
   function randomCast(preferred){
     // Exclude self-recursion. A randomly cast spell resolves without entering the hand.
-    const candidates=tavernSpells(p.tier,stock.active,!!p.partner).filter(c=>c.tag!=='growthSpell')
+    const candidates=tavernSpells(p.tier,stock.active,!!p.partner,p.heroes).filter(c=>c.tag!=='growthSpell')
       .map(c=>({c,options:castOptions(c,p)})).filter(x=>x.options.length);
     if(!candidates.length)return;
     const {c,options}=pick(candidates,r),matches=options.filter(([z,i])=>['board','shop'].includes(z)&&p[z][i]===preferred);
@@ -199,10 +202,10 @@ export function tavernContext(p,r,stock,events,turn){
   return {ctx,destroy,spawn,ritual,next,enqueue,spendGold,execute(action){
     const [op,s,zone,j,j2]=action.split(':'),i=+s, target=['board','shop'].includes(zone)?p[zone][+j]:null;let card;
     if(op==='play'&&zone==='magnet'){
-      [card]=p.hand.splice(i,1);magnetize(ctx,p.board[+j],applyPerk(card,p.power??p.hero));
+      [card]=p.hand.splice(i,1);magnetize(ctx,p.board[+j],{...card});
       if(card.golden){p.goldPlayed=(p.goldPlayed??0)+1;enqueue('triple');}
     }else if(op==='play'){
-      [card]=p.hand.splice(i,1);const u=applyPerk(card,p.power??p.hero);
+      [card]=p.hand.splice(i,1);const u={...card};onPlay?.(card,u);
       delete u.doomTurn;delete u.unlockTurn;p.board.push(u);summoned(ctx,u,false);mechPlayed(ctx,u);
       if(card.golden)p.goldPlayed=(p.goldPlayed??0)+1;
       if(u.tag==='foodie'){if(j==='power')improve(ctx,u,multi(u),multi(u));else giveGems(ctx,u,4*multi(u));}
@@ -254,7 +257,13 @@ export function tavernContext(p,r,stock,events,turn){
     }
     if(op==='discover'){
       if(p.choiceKind==='tombs')p.discover[i].doomTurn=turn;
-      if(p.choiceKind==='chameleon'){
+      if(p.choiceKind==='heroPower'){
+        card=p.discover[i];p.power=card.id;p.heroBuys=0;delete p.powerTurn;p.discover=[];
+      }else if(p.choiceKind==='galakrond'){
+        card=p.discover[i];for(const c of p.discover)if(c!==card)stock.put(c);
+        stock.put(p.shop[p.replaceSlot]);p.shop[p.replaceSlot]=enchantShopCard(p,card);
+        p.discover=[];delete p.replaceSlot;
+      }else if(p.choiceKind==='chameleon'){
         card=p.discover[i];const host=p.chameleonSource;delete p.chameleonSource;
         (host.copiedRattles??=[]).push({tag:card.tag,golden:!!card.golden});
         if(p.hand.length<10){const result=resolveChoice(p,i,stock,add);if(result.triple)events.push(result.triple);}
@@ -265,8 +274,6 @@ export function tavernContext(p,r,stock,events,turn){
         for(const x of p.discover)if(x!==card)stock.put(x);
         p.discover=[];delete p.scrapHost;
         if(p.board.includes(host))magnetize(ctx,host,card);else stock.put(card);
-      }else if(p.choiceKind==='power'){
-        card=p.discover[i];p.power=card.id;if(p.power==='warden')p.hp+=6;p.discover=[];
       }else{
         if(p.choiceKind==='chrono')p.discover[i].unlockTurn=turn+1;
         if(p.choiceKind==='bundle'){

@@ -14,7 +14,7 @@ import {loadModel} from './selfplay.mjs';
 
 const zero=()=>0,card=summonedMech,stats=c=>[c.atk,c.hp];
 const unit=(atk=1,hp=1,attrs={})=>({name:'测试随从',tier:1,atk,hp,stockCopies:0,...attrs});
-const seat=(...board)=>({tier:6,gold:10,hero:'warden',hp:30,cost:null,activeTribes:['机械'],board,shop:[],hand:[],discover:[]});
+const seat=(...board)=>({tier:6,gold:10,hp:30,cost:null,activeTribes:['机械'],board,shop:[],hand:[],discover:[]});
 const stock=()=>new Stock(['机械']);
 const draw=(s,tag)=>s.draw(c=>c.tag===tag,zero);
 function play(p,s,action,r=zero){

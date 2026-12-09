@@ -34,14 +34,14 @@ test('100 seeded eight-seat games conserve every card type through every action 
   }
 });
 test('persistent draws reach the documented health tiebreak, not a false battle win',()=>{
-  const stall={...planner,act:()=>({action:'end'})};
+  const stall={...planner,act:(_v,a)=>({action:a.includes('end')?'end':a[0]})};
   const g=runGame(80,Array(8).fill(stall),{auditStock:true});
   assert.equal(g.end,'turn-limit');const hp=g.history.at(-1).hp;
   assert.ok(hp.filter(n=>n>0).length>1);assert.equal(hp[g.rank[0]],Math.max(...hp));
 });
 test('agent sees only its seat, and all replayed gold changes and eliminations reconcile',()=>{
   const wrapper={...planner,act(v,a,r){
-    assert.deepEqual(Object.keys(v).sort(),['turn','seat','hero','hp','tier','gold','cost','hand','board','shop','discover','undeadAtk','activeTribes','lastBattle','gemAtk','gemHp','spellAtk','spellHp','clock','turnSpent','capBonus','goldPlayed','damageTaken','shopBuffs','fodderQueue','freeRolls','armor','power','paired','beastBonus','tavernCasts','elementsPlayed','elementShopBuff','stonePowers'].sort());
+    assert.deepEqual(Object.keys(v).sort(),['turn','seat','hero','hp','tier','gold','cost','hand','board','shop','discover','undeadAtk','activeTribes','lastBattle','gemAtk','gemHp','spellAtk','spellHp','clock','turnSpent','capBonus','goldPlayed','damageTaken','shopBuffs','fodderQueue','freeRolls','armor','power','powerUsed','heroBuys','nextGold','paired','beastBonus','tavernCasts','elementsPlayed','elementShopBuff','stonePowers'].sort());
     const result=planner.act(v,a,r); v.hp=999;v.board.length=0;return result;
   }};
   const g=runGame(12,Array(8).fill(wrapper));
@@ -53,8 +53,7 @@ test('agent sees only its seat, and all replayed gold changes and eliminations r
       assert.equal(gold,rec.end.gold);
       const battle=round.battles.find(x=>x.left===rec.seat||(!x.ghost&&x.right===rec.seat));
       const selfDamage=[...rec.decisions.flatMap(d=>d.events),...rec.automatic].filter(e=>e.type==='hero-damage'&&!e.rewound).reduce((n,e)=>n+e.amount-(e.absorbed??0),0);
-      const healing=rec.decisions.filter(d=>d.action.startsWith('discover:')&&d.card==='守门人').length*6;
-      assert.equal(rec.end.hp,rec.start.hp-selfDamage+healing);
+      assert.equal(rec.end.hp,rec.start.hp-selfDamage);
       if(!battle)assert.ok(rec.end.hp<=0||round.hp.filter(x=>x>0).length<=1);
       const loss=battle&&battle.winner===1-Number(battle.left!==rec.seat)?battle.damage:0;
       assert.equal(round.hp[rec.seat],Math.max(0,rec.end.hp-Math.max(0,loss-rec.end.armor)));
@@ -119,7 +118,7 @@ test('seeded replay: a gold play offers the tier above the current tavern; disco
   assert.ok(total>0);
 });
 test('visible third is frozen when unaffordable; otherwise a pair can justify a budgeted search',()=>{
-  const c=CARDS[0],v={hero:'smith',tier:2,turn:5,hp:28,gold:2,cost:4,hand:[],board:[c,c],shop:[c],discover:[]};
+  const c=CARDS[0],v={tier:2,turn:5,hp:28,gold:2,cost:4,hand:[],board:[c,c],shop:[c],discover:[]};
   assert.equal(planner.act(v,legal(v)).action,'freeze-end');
   v.board=[c,c,...CARDS.slice(9,14)];v.shop=[];v.gold=7;v.cost=6;
   assert.equal(planner.act(v,legal(v)).action,'roll');

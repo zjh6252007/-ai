@@ -14,7 +14,7 @@ import {actor} from './learned-policy.mjs';
 
 const zero=()=>0, stock=()=>new Stock(['元素']);
 const card=(tag,gold=false)=>{const c={...el[tag],stockCopies:0};if(gold)gild(c);return c;};
-const seat=(...board)=>({hero:'warden',hp:30,gold:10,tier:6,cost:null,board,hand:[],shop:[],discover:[],activeTribes:['元素']});
+const seat=(...board)=>({hp:30,gold:10,tier:6,cost:null,board,hand:[],shop:[],discover:[],activeTribes:['元素']});
 const other=(atk,hp,fields={})=>({name:'对手',tier:1,atk,hp,stockCopies:0,...fields});
 const stats=c=>[c.atk,c.hp];
 function ctx(p,s){return tavernContext(p,zero,s,[],1);}

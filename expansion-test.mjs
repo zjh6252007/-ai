@@ -7,7 +7,7 @@ import {UNDEAD,RITUAL,TOMBS,SKELETON,HAND,PACK} from './undead.mjs';
 import {Stock,fillShop,clearShop,acquire,merge} from './stock.mjs';
 import {tavernContext} from './recruit-effects.mjs';
 const u=(tag,g=false)=>{const c=UNDEAD.find(x=>x.tag===tag);assert.ok(c,tag);return {...c,golden:g,atk:c.atk*(g?2:1),hp:c.hp*(g?2:1),stockCopies:0};};
-const P=(board=[])=>({board,hand:[],shop:[],discover:[],tier:6,hero:'warden',gold:10,hp:30,undeadAtk:0});
+const P=(board=[])=>({board,hand:[],shop:[],discover:[],tier:6,gold:10,hp:30,undeadAtk:0});
 const wall={name:'墙',tier:1,atk:10000,hp:50000};
 const attack=(board,opts={})=>fight(P(board),P([{...wall}]),()=>0,true,opts);
 function turn(p,stock=new Stock(),t=4){const events=[],h=tavernContext(p,()=>0,stock,events,t);

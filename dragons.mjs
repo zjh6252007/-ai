@@ -8,7 +8,7 @@ import {tavernSpells} from './stock.mjs';
 const add=(p,k,n)=>{p[k]=(p[k]??0)+n;};
 function buffDragons(ctx,a,h,except){for(const c of ctx.live())if(isDragon(c)&&c!==except)ctx.buff(c,a,h,false);}
 function give(ctx,u,count,draw){for(let i=0;i<count;i++){const c=draw();if(c)ctx.give({...c},u,'dragon-gain');}}
-const pool=ctx=>tavernSpells(ctx.p.tier,ctx.p.activeTribes,!!ctx.p.partner);
+const pool=ctx=>tavernSpells(ctx.p.tier,ctx.p.activeTribes,!!ctx.p.partner,ctx.p.heroes);
 export function dragonReward(ctx,u){
   const m=mult(u);
   if(u.tag==='drakeCaregiver'||u.tag==='twilightDrake')give(ctx,u,m,()=>pick(chromas,ctx.r));

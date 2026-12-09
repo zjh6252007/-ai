@@ -23,21 +23,23 @@ export function rebornOf(u){
   return {...c,golden:!!u.golden,atk:c.atk*multi(u),hp:1,reborn:false,stockCopies:0};
 }
 export function summoned(ctx,card,overflow){
+  let paid=false;
   if(!overflow){mechSummoned(ctx,card);beastSummoned(ctx,card);fillMission(ctx);}
   const board=ctx.live();
   for(const u of board){const n=multi(u);
     if(u.tag==='thundering' && u!==card && isUndead(card)){
-      const a=(overflow?6:2)*n;ctx.buff(u,a,a,true);ctx.log('thundering',u,{amount:a,overflow});
+      paid=overflow;const a=(overflow?6:2)*n;ctx.buff(u,a,a,true);ctx.log('thundering',u,{amount:a,overflow});
     }
-    if(overflow && u.tag==='colossus'){
+    if(overflow && u.tag==='colossus'){paid=true;
       const max=Math.max(...board.map(c=>c.hp)),target=pick(board.filter(c=>c.hp===max),ctx.r);
       ctx.buff(target,10*n,10*n,false);ctx.log('colossus',u,{target:target.name,amount:10*n});
     }
-    if(overflow && u.tag==='crasher'){
+    if(overflow && u.tag==='crasher'){paid=true;
       for(const v of board)ctx.buff(v,2*n,2*n,true);
       ctx.log('crasher',u,{amount:2*n});
     }
   }
+  return paid; // true once per failed summon regardless of the number of payoff minions
 }
 export function died(ctx,dead){
   for(const u of ctx.live()){

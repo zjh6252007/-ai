@@ -5,7 +5,7 @@ import {gild} from './piracy.mjs';
 import {CHEST} from './pirate-cards.mjs';
 import {DEMONS} from './demon-cards.mjs';
 
-const seat=()=>({seat:0,hero:'warden',hp:startingHealth('warden'),tier:2,cost:COST[2],undeadAtk:0,board:[],shop:[],hand:[],discover:[]});
+const seat=()=>({seat:0,hp:startingHealth(),tier:2,cost:COST[2],undeadAtk:0,board:[],shop:[],hand:[],discover:[]});
 const identity=v=>v.board.map((_,i)=>i);
 // Deliberately atypical resources; both demonstrations go through the actual recruitment entry.
 export function timerDemo(){

@@ -12,7 +12,7 @@ test('教练赢了也不取它的轨迹；学习席奖励使用八人真实名�
   ps[0]={get trace(){throw Error('read fixed teacher trace');}};
   ps[3].trace[20]=7;ps[4].trace[21]=7;
   assert.equal(update(model,[0,1,2,3,4,5,6,7],ps,[1,2,3,4,5,6,7]),1);
-  assert(model.w[20]>0);assert.equal(model.w[21],0);
+  assert.equal(model.w[20],0);assert(model.w[21]<0); // Fourth scores 0; fifth scores -1, even when a teacher wins.
   assert.throws(()=>update(model,[0,1,2,3,4,5,6,7],ps,[]));
 });
 test('混合桌轮换、断点继承及返回纯自对弈',t=>{

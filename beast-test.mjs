@@ -10,7 +10,7 @@ import {CARDS,RULESET,rng} from './rules.mjs';
 import {actor,weightHash} from './learned-policy.mjs';
 import {loadModel} from './selfplay.mjs';
 const zero=()=>0,stats=u=>[u.atk,u.hp];
-const seat=(...board)=>({hero:'warden',hp:30,gold:10,tier:6,cost:null,board,hand:[],shop:[],discover:[],activeTribes:['野兽']});
+const seat=(...board)=>({hp:30,gold:10,tier:6,cost:null,board,hand:[],shop:[],discover:[],activeTribes:['野兽']});
 const foe=(a=90,h=900)=>seat({name:'测试对手',tier:1,atk:a,hp:h,stockCopies:0});
 const stock=()=>new Stock(['野兽']);
 const tagged=(events,tag)=>events.filter(e=>e.team===0&&e.type===tag);

@@ -8,7 +8,7 @@ import {loadModel, EVAL_START} from './selfplay.mjs';
 import {actor} from './learned-policy.mjs';
 import {runGame} from './engine.mjs';
 import {RULESET, rng, shuffled} from './rules.mjs';
-import {OBJECTIVE, assessTop4First} from './top4-objective.mjs';
+import {rankReward, TOP4_OBJECTIVE, assessTop4First} from './top4-objective.mjs';
 
 const seats = [0, 1, 2, 3, 4, 5, 6, 7];
 function playPairs({oldFile, newFile, start, count}) {
@@ -32,6 +32,7 @@ function playPairs({oldFile, newFile, start, count}) {
 function metrics(hist) {
   const entries = hist.reduce((a,b) => a+b, 0);
   return {entries, firstPlaces: hist[0], winRate: hist[0]/entries,
+    meanPoints: hist.reduce((s,n,i)=>s+n*rankReward(i+1),0)/entries,
     top4Rate: hist.slice(0,4).reduce((a,b) => a+b,0)/entries,
     meanRank: hist.reduce((a,b,i) => a+b*(i+1),0)/entries};
 }
@@ -50,11 +51,11 @@ function summarize(pairs) {
       });
     }
     const a = metrics(local.original), b = metrics(local.continued);
-    deltas.push({winRate:b.winRate-a.winRate, top4Rate:b.top4Rate-a.top4Rate, meanRank:b.meanRank-a.meanRank});
+    deltas.push({meanPoints:b.meanPoints-a.meanPoints,winRate:b.winRate-a.winRate, top4Rate:b.top4Rate-a.top4Rate, meanRank:b.meanRank-a.meanRank});
   }
   const results = Object.fromEntries(groups.map(k => [k, {...metrics(totals[k]), rankCounts:totals[k]}]));
   const differences = {};
-  for(const key of ['winRate','top4Rate','meanRank']) {
+  for(const key of ['winRate','top4Rate','meanRank','meanPoints']) {
     const n = pairs.length, delta = results.continued[key]-results.original[key];
     // Unit of inference is a complete seed pair, not a seat or an individual game.
     const se = Math.sqrt(deltas.reduce((s,x) => s+(x[key]-delta)**2, 0)/(n*(n-1)));
@@ -80,7 +81,7 @@ if (!isMainThread) {
   assert(Number.isSafeInteger(count) && count>=2 && Number.isSafeInteger(start) && start>=EVAL_START && start+count<=2**32);
   assert(Number.isSafeInteger(requestedWorkers) && requestedWorkers>0);
   const workers = Math.min(availableParallelism(),count,requestedWorkers);
-  const describe = path => { const m=loadModel(path); return {path,trainingRuleset:m.ruleset,games:m.games,weightHash:m.weightHash,rewardObjective:m.rewardObjective??'linear-rank',rewardFromGame:m.rewardFromGame??1}; };
+  const describe = path => { const m=loadModel(path); return {path,schema:m.schema,parent:m.parent,trainingRuleset:m.ruleset,games:m.games,weightHash:m.weightHash,rewardObjective:m.rewardObjective??'linear-rank',rewardFromGame:m.rewardFromGame??1}; };
   const models = {original:describe(oldFile),continued:describe(newFile)};
   const parts = await Promise.all(Array.from({length:workers}, (_,i) => {
     const lo = Math.floor(i*count/workers), hi = Math.floor((i+1)*count/workers);
@@ -91,7 +92,7 @@ if (!isMainThread) {
   const report = {ruleset:RULESET, models, startSeed:start, endSeed:start+count-1,
     seedPairs:count, games:2*count, design:'Eight-seat FFA, four seats per frozen checkpoint, swapped at fixed seed; default lobby tribe selection.',
     difference:'continued minus original; normal 95% intervals clustered by seed pair', ...summarize(pairs)};
-  if(models.continued.rewardObjective===OBJECTIVE) report.acceptance=assessTop4First(report.differences);
+  if(models.continued.rewardObjective===TOP4_OBJECTIVE) report.acceptance=assessTop4First(report.differences);
   writeFileSync(out,JSON.stringify({...report,pairs})+'\n',{flag:'wx'});
   console.log(JSON.stringify(report,null,2));
 }

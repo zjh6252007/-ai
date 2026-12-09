@@ -4,13 +4,15 @@ import os from 'node:os';import path from 'node:path';import fs from 'node:fs';
 import {DIM,newModel,rankReward,scoreChoice,actor,distribution,update,weightHash,actionFeatures} from './learned-policy.mjs';
 import {train,loadModel,saveModel,evaluate,TRAIN_END} from './selfplay.mjs';
 import {runGame} from './engine.mjs';import {rng,CARDS} from './rules.mjs';
-import {OBJECTIVE,assessTop4First} from './top4-objective.mjs';
+import {OBJECTIVE,TOP4_OBJECTIVE,assessTop4First} from './top4-objective.mjs';
 const table=[0,1,2,3,4,5,6,7];
-test('terminal reward prioritizes top four, adds only a small win bonus, and is assigned to the ranked seat',()=>{
- assert.deepEqual(table.map(i=>rankReward(i+1)),[1.1,1,1,1,0,0,0,0]);
+test('signed placement points are applied in full by final rank, not seat number',()=>{
+ const points=[4,2,1,0,-1,-2,-3,-4];assert.deepEqual(table.map(i=>rankReward(i+1)),points);
  for(const i of [0,9,2.5,NaN])assert.throws(()=>rankReward(i));
- const m=newModel(),n=newModel(),s=table.map(()=>actor(m,true));s[3].trace[1]=2;
- update(m,[3,1,2,0,4,5,6,7],s);update(n,[7,6,5,4,0,2,1,3],s);assert.ok(m.w[1]>0);assert.equal(n.w[1],0);assert.equal(m.w[2],0);
+ const m=newModel(),seats=table.map(()=>actor(m,true)),rank=[3,1,2,0,7,6,4,5];
+ for(const i of table)seats[i].trace[i]=1;
+ update(m,rank,seats);
+ rank.forEach((seat,p)=>{assert.equal(m.m[seat],.1*points[p]/8);assert.equal(Math.sign(m.w[seat]),Math.sign(points[p]));});
 });
 test('the top-four gate is strict and a higher win rate never rescues a failed gate',()=>{
  const gate=(top,lo,hi)=>assessTop4First({top4Rate:{approx95:[top,.1]},winRate:{approx95:[lo,hi]}});
@@ -45,8 +47,17 @@ test('resume preserves Adam state and next unused game seed, exactly matching un
  fs.writeFileSync(f,JSON.stringify(legacy));const resumed=loadModel(f);train(resumed,1);saveModel(f,resumed);assert.equal(loadModel(f).rewardFromGame,3);
  const data=JSON.parse(fs.readFileSync(f,'utf8'));data.w[0]+=1;fs.writeFileSync(f,JSON.stringify(data));assert.throws(()=>loadModel(f),/hash/);assert.throws(()=>train(newModel(TRAIN_END-1),2));
 });
+test('resuming the old top-four checkpoint switches the objective once; inference leaves it unchanged',t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'tavern-points-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const file=path.join(dir,'continued.json'),old=new URL('./model-v14-top4-3584-curve4-no-naga.json',import.meta.url);
+ const c=loadModel(old);assert.equal(c.rewardObjective,TOP4_OBJECTIVE);assert.equal(c.rewardFromGame,2049);
+ train(c,1);saveModel(file,c);const next=loadModel(file);assert.equal(next.games,3585);
+ assert.equal(next.rewardObjective,OBJECTIVE);assert.equal(next.rewardFromGame,3585);
+ train(next,1);assert.equal(next.rewardFromGame,3585);assert.equal(loadModel(old).rewardObjective,TOP4_OBJECTIVE);
+ const broken=JSON.parse(fs.readFileSync(file));broken.rewardObjective='unknown';fs.writeFileSync(file,JSON.stringify(broken));assert.throws(()=>loadModel(file),/unknown training reward/);
+});
 test('held-out paired opponents, rotated seats, reproducible and frozen evaluation, rejects training-region seeds',()=>{
  const m=newModel(91);train(m,2);const hash=weightHash(m),out=evaluate(m,2,TRAIN_END);assert.equal(m.games,2);assert.equal(weightHash(m),hash);
- assert.deepEqual(evaluate(m,2,TRAIN_END),out);for(const x of Object.values(out.comparisons)){assert.equal(x.beforeRanks.length,2);assert.ok([...x.beforeRanks,...x.afterRanks].every(n=>n>=1&&n<=8));}
+ assert.deepEqual(evaluate(m,2,TRAIN_END),out);for(const x of Object.values(out.comparisons)){assert.equal(x.beforeRanks.length,2);assert.equal(x.after.meanPoints,x.afterRanks.reduce((n,p)=>n+rankReward(p),0)/2);assert.ok([...x.beforeRanks,...x.afterRanks].every(n=>n>=1&&n<=8));}
  assert.throws(()=>evaluate(m,2,91));
 });

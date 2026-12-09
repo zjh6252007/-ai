@@ -89,8 +89,8 @@ test('eight-seat seed 0: generated ritual is cast before combat summons; shop pr
   const g=runGame(0,Array(8).fill(planner),{activeTribes:['亡灵'],auditStock:true});
   const bought=g.history.flatMap(h=>h.recruit.flatMap(p=>p.decisions)).filter(d=>d.action.startsWith('buy:')&&d.card===RITUAL.name);
   assert.ok(bought.length);assert.ok(bought.every(d=>d.goldBefore-d.goldAfter===1));
-  const h=g.history[3],dec=h.recruit.find(p=>p.seat===7).decisions;const generated=dec.findIndex(d=>d.events.some(e=>e.type==='ritual-gain'));
+  const h=g.history[3],dec=h.recruit.find(p=>p.seat===1).decisions;const generated=dec.findIndex(d=>d.events.some(e=>e.type==='ritual-gain'));
   assert.ok(generated>=0 && dec[generated+1].action.startsWith('cast:'));assert.equal(dec[generated+1].goldBefore,dec[generated+1].goldAfter);
-  const battle=h.battles.find(b=>b.left===7||b.right===7),side=Number(battle.left!==7);
+  const battle=h.battles.find(b=>b.left===1||b.right===1),side=Number(battle.left!==1);
   assert.equal(battle.events.filter(e=>e.team===side && e.type==='ritual-summon').length,2);
 });

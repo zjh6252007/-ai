@@ -1,3 +1,4 @@
+import {powerOf} from './hero-roster.mjs';
 import {dragonStarts,dragonStart,dragonMission,dragonReward,retention} from './dragons.mjs';
 import {onTavernCast,afterTavernCast} from './demons.mjs';
 import {spellBonus} from './neutral.mjs';
@@ -15,17 +16,24 @@ import {shieldLost,mechAttacked,prototypeKeywords} from './mechs.mjs';
 import {isBeast} from './beast-cards.mjs';
 import {hummingbirdStart,beastRally,lotiDamage} from './beasts.mjs';
 import {isElemental} from './elemental-cards.mjs';
+import {publicCard,stateTimeline} from './minion-state.mjs';
 // Direct fight() is a pure probe; runGame opts in to persistent effects for real seats only.
 export function fight(left,right,r,record=false,{persist=[false,false],stock=null}={}){
   const players=[left,right].map((p,t)=>persist[t]?p:structuredClone(p)),hits=[],events=[];
   for(const p of players){p.hand??=[];p.keySeq??=0;p.undeadAtk??=0;}
-  let id=0;const origin=new WeakMap(),killer=new WeakMap();const deadSeen=new Set(),mechs=[[],[]];
+  let id=0;const tempAtEntry=record?new WeakMap():null,origin=new WeakMap(),killer=new WeakMap();const deadSeen=new Set(),mechs=[[],[]];
   const make=(c,base=null)=>{const u={...c,uid:id++,shield:c.shield??(c.tag==='shield'||!!c.divine)};
     if(c.modules){u.modules=structuredClone(c.modules);if(base)u.modules.forEach((s,i)=>origin.set(s,base.modules[i]));}
+    if(tempAtEntry&&c.tempKeys?.length)tempAtEntry.set(u,[...c.tempKeys]);
     u.taunt=!!kw(c,'taunt');for(const k of c.tempKeys??[])u[k]=true;delete u.tempKeys;if(base)origin.set(u,base);return u;};
   const sides=players.map(p=>p.board.map(u=>make({...visible(u,0,p.damageTaken,p.beastBonus,p.astralSummons),appliedBeastAura:p.beastBonus??0},u)));
   const live=t=>sides[t].filter(u=>u.hp>0);
   const attack=(u,t)=>u.atk+(isUndead(u)?players[t].undeadAtk:0);
+  const combatState=(u,t)=>publicCard({...u,atk:attack(u,t),tempKeys:tempAtEntry?.get(u)?.filter(k=>!!u[k])});
+  const track=record?stateTimeline():null;
+  const capture=(stage,force=false)=>{if(track)track.save({stage,hit:hits.length,event:events.length},
+    sides.flatMap((_,team)=>live(team).map((u,slot)=>({instance:u.uid,zone:team?'right':'left',slot,...combatState(u,team)}))),force);};
+  capture('start',true);
   const log=(type,team,u,extra={})=>{if(record)events.push({hit:hits.length,type,team,source:u.name,sourceId:u.uid,...extra});};
   const ctxt=players.map((p,team)=>({p,r,combat:true,live:()=>live(team),log:(type,u,more)=>log(type,team,u,more),
     aura(n,u,why){p.undeadAtk+=n;log(why,team,u,{amount:n,total:p.undeadAtk});},
@@ -71,7 +79,11 @@ export function fight(left,right,r,record=false,{persist=[false,false],stock=nul
   const cursor=[null,null];
   function spawn(d,card,why){
     const team=d.team,ctx=ctxt[team],p=players[team];
-    if(live(team).length>=7){log('no-space',team,d.u,{reason:why});summoned(ctx,card,true);return;}
+    if(live(team).length>=7){
+      const at=events.length;log('no-space',team,d.u,{reason:why});
+      const paid=summoned(ctx,card,true);if(record&&paid)events[at].undeadPayoff=true;
+      return;
+    }
     const u=make(why==='salvaged-copy'?card:visible(card,0,p.damageTaken,p.beastBonus,p.astralSummons));
     if(isBeast(u)){
       if(why==='salvaged-copy'){
@@ -81,7 +93,7 @@ export function fight(left,right,r,record=false,{persist=[false,false],stock=nul
     }
     if(why==='reborn')u.wounds=(baseOf(card)?.hp??1)*mult(card)-1;
     sides[team].splice(sides[team].indexOf(d.last)+1,0,u);d.last=u;
-    log(why,team,d.u,{id:u.uid,name:u.name,atk:attack(u,team),hp:u.hp,rituals:u.rituals??0,reborn:!!u.reborn});
+    log(why,team,d.u,{id:u.uid,name:u.name,atk:attack(u,team),hp:u.hp,rituals:u.rituals??0,reborn:!!u.reborn,...(record?{minion:combatState(u,team)}:{})});
     summoned(ctx,u,false);return u;
   }
   const usedPrototypes=new WeakSet();
@@ -123,6 +135,16 @@ export function fight(left,right,r,record=false,{persist=[false,false],stock=nul
     }
     delete p.combatSpells;
   }
+  let exchanges=0;
+  // Hero attacks use the regular attack pipeline, but do not advance the normal attack cursor.
+  for(const team of [t,1-t])if(powerOf(players[team])==='illidan'){
+    const row=live(team);if(!row.length)continue;
+    const wings=[row[0],row.at(-1)];
+    for(const u of wings)ctxt[team].buff(u,2,1,false);
+    for(const u of wings)if(u.hp>0&&live(1-team).length){
+      log('wingmen',team,u);swing(team,u);
+    }
+  }
   prototypes(t);prototypes(1-t);
   const triggers=[...sides[t].map(u=>[t,u]),...sides[1-t].map(u=>[1-t,u])].filter(([,u])=>['salvager','mantid','bomb','hummingbird'].includes(u.tag)||dragonStarts.has(u.tag));
   for(const [team,u] of triggers){
@@ -148,10 +170,10 @@ export function fight(left,right,r,record=false,{persist=[false,false],stock=nul
     u.saved=targets.map(x=>({...x}));for(const v of targets){log('salvager-destroy',team,u,{target:v.name});v.hp=0;killer.set(v,u);}
     settle(targets.map(v=>({team,u:v})));
   }
-  let exchanges=0;
   function strike(t,a,b,adj=[]){
+    capture('before-hit');
     const def=ctxt[1-t];mechAttacked(def,b);
-    if(b.tag==='sleepy')for(let i=0;i<mult(b);i++)def.give({...pick(tavernSpells(def.p.tier,def.p.activeTribes,!!def.p.partner),r)},b,'demon-spell-gain');
+    if(b.tag==='sleepy')for(let i=0;i<mult(b);i++)def.give({...pick(tavernSpells(def.p.tier,def.p.activeTribes,!!def.p.partner,def.p.heroes),r)},b,'demon-spell-gain');
     if(b.tag==='impemperor'&&!b.missionDone){
       def.set(b,'progress',(b.progress??0)+1);
       if(b.progress>=5){
@@ -173,8 +195,9 @@ export function fight(left,right,r,record=false,{persist=[false,false],stock=nul
     lotiDamage(ctxt[t],a,received);lotiDamage(ctxt[o],b,dealt);
     parrotDamage(ctxt[t],a,received);parrotDamage(ctxt[o],b,dealt);
     if(record)hits.push({side:t,from:sides[t].indexOf(a),to:sides[o].indexOf(b),attackerId:a.uid,targetId:b.uid,attacker:a.name,target:b.name,attackerHp:a.hp,targetHp:b.hp});
-    const deaths=[];if(a.hp<=0)deaths.push({team:t,u:a});for(const u of targets.filter(x=>x.hp<=0))deaths.push({team:o,u});settle(deaths);
+    const deaths=[];if(a.hp<=0)deaths.push({team:t,u:a});for(const u of targets.filter(x=>x.hp<=0))deaths.push({team:o,u});settle(deaths);capture('after-hit');
   }
+  capture('start-effects');
   let second=null,passes=0;
   while(live(0).length && live(1).length && exchanges<1024){
     const row=sides[t],o=1-t,targets=live(o),canAttack=u=>u.hp>0&&attack(u,t)>0;
@@ -182,6 +205,11 @@ export function fight(left,right,r,record=false,{persist=[false,false],stock=nul
     let i=(row.indexOf(cursor[t])+1)%row.length;while(!canAttack(row[i]))i=(i+1)%row.length;
     const a=second??row[i];i=row.indexOf(a);const again=!!second;second=null;
     const open=targets.filter(c=>!c.stealth);if(!open.length){if(++passes>=2)break;t=o;continue;}passes=0;
+    swing(t,a);cursor[t]=a;if(!again&&a.wind&&a.hp>0)second=a;else t=o;
+  }
+  function swing(t,a){
+    const o=1-t,targets=live(o),open=targets.filter(c=>!c.stealth),row=sides[t];
+    if(!open.length||a.hp<=0||attack(a,t)<=0)return;
     exchanges++;const taunts=open.filter(x=>x.taunt),b=pick(taunts.length?taunts:open,r);a.stealth=false;
     if(a.tag==='shot'){if(b.shield)lostShields.push([o,b]);for(const k of KEYS)b[k]=false;flushShields();log('strip-keywords',t,a,{target:b.name});}
     if(a.tag==='comeback'){const n=attack(b,o)*mult(a);ctxt[t].buff(a,n,0,false);log('steal-attack',t,a,{amount:n});}
@@ -204,17 +232,18 @@ export function fight(left,right,r,record=false,{persist=[false,false],stock=nul
     boarRally(ctxt[t],a);warlords(ctxt[t],a);
     if(a.tag==='prison'){
       const token={...GOLEM,atk:attack(a,t)*mult(a),hp:a.hp*mult(a)};
-      if(live(t).length===7){log('no-space',t,a,{reason:'prison-golem'});summoned(ctxt[t],token,true);}
+      if(live(t).length===7){const at=events.length;log('no-space',t,a,{reason:'prison-golem'});if(summoned(ctxt[t],token,true)&&record)events[at].undeadPayoff=true;}
       else{const g=make(token);row.splice(row.indexOf(a)+1,0,g);summoned(ctxt[t],g,false);log('prison-golem',t,a,{name:g.name,atk:g.atk,hp:g.hp,target:b.name});strike(t,g,b);}
     }
     const j=targets.indexOf(b),adj=a.tag==='cleave'?[targets[j-1],targets[j+1]].filter(Boolean):[];
-    cursor[t]=a;if(b.hp>0&&a.hp>0)strike(t,a,b,adj);if(!again&&a.wind&&a.hp>0)second=a;else t=o;
+    if(b.hp>0&&a.hp>0)strike(t,a,b,adj);
   }
   for(const team of [0,1])for(const u of live(team))if(u.tag==='traveler'&&!u.missionDone){const ctx=ctxt[team];ctx.set(u,'missionDone',true);for(let i=0;i<mult(u);i++)ctx.give(reward(Math.min(6,ctx.p.tier+1)),u,'survival-ticket');}
   // Avenge awards may complete a triple; combine only when back in the tavern.
   players.forEach((p,t)=>{if(persist[t])for(const c of [...p.hand])if(minion(c))merge(p,c.name,()=>entered(p.board,r));});
   const winner=!!live(0).length===!!live(1).length?-1:live(0).length?0:1;
   const damage=winner<0?0:players[winner].tier+live(winner).reduce((s,u)=>s+u.tier,0);
-  return {winner,damage,...(exchanges===1024&&winner===-1?{stop:'combat-limit'}:{}),...(record?{hits,events}:{})};
+  capture('end',true);
+  return {winner,damage,...(exchanges===1024&&winner===-1?{stop:'combat-limit'}:{}),...(record?{hits,events,minionStates:track.frames}:{})};
 }
 

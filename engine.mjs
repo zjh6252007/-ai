@@ -1,9 +1,13 @@
+import {makeIdentities,stateTimeline,recruitRows} from './minion-state.mjs';
+import {draftHeroes,powerActions,usedPower,bought,endHero} from './hero-powers.mjs';
+import {byHero,powerOf} from './hero-roster.mjs';
+import {minion} from './pirate-cards.mjs';
 import {endUnit,hasEnd} from './end-turn.mjs';
 import {dragonMission} from './dragons.mjs';
 import {BATTLECRIES} from './spell-cards.mjs';
 import {mechStart} from './mechs.mjs';
 import {TRIBES,maxRepeat,mult,spellBonus} from './neutral.mjs';
-import {RULESET,HEROES,COST,applyPerk,rng,pick,shuffled,startingHealth,combatDamageCap} from './rules.mjs';
+import {gameRuleset,COST,rng,shuffled,startingHealth,combatDamageCap} from './rules.mjs';
 import {Stock,label,clearShop,fillShop,release,acquire,resolveChoice} from './stock.mjs';
 import {battlecry,castRitual,isSpell,isUndead,price,visible} from './undead.mjs';
 import {fight} from './combat.mjs';
@@ -16,35 +20,41 @@ import {startSpells,loseHealth,sellUnit} from './spell-effects.mjs';
 export {fight};
 
 export function legal(v) {
+  if(powerOf(v)==='afkay'&&v.turn<=2)return ['end'];
   if(v.discover?.length)return v.discover.map((_,i)=>'discover:'+i);
   const a=['end'];
   if(v.shop.some(Boolean)) a.push('freeze-end');
   if(v.tier<6 && v.gold>=v.cost) a.push('level');
   if(v.freeRolls>0||(rollPayer(v,v.turn)?v.hp>0:v.gold>=1)) a.push('roll');
   if(v.hand.length<10)v.shop.forEach((u,i)=>{if(u && (u.tag==='dig'?v.hp+(v.armor??0)>price(u):v.gold>=price(u)))a.push('buy:'+i);});
-  a.push(...effectActions(v));
+  a.push(...effectActions(v),...powerActions(v));
   v.board.forEach((u,i)=>a.push('sell:'+i));
   return a;
 }
 export function observe(p,turn) {
   const copy=xs=>xs.map(u=>u?structuredClone(visible(u,p.undeadAtk,p.damageTaken,p.beastBonus,p.astralSummons)):null);
-  return {turn,seat:p.seat,hero:p.hero,hp:p.hp,tier:p.tier,gold:p.gold,cost:p.cost,
-    freeRolls:p.freeRolls??0,armor:p.armor??0,power:p.power??p.hero,paired:!!p.partner,beastBonus:p.beastBonus??0,
+  return {turn,seat:p.seat,hero:byHero.has(p.hero)?p.hero:null,hp:p.hp,tier:p.tier,gold:p.gold,cost:p.cost,
+    freeRolls:p.freeRolls??0,armor:p.armor??0,power:powerOf(p),powerUsed:p.powerTurn===turn,heroBuys:p.heroBuys??0,nextGold:p.nextGold??0,paired:!!p.partner,beastBonus:p.beastBonus??0,
     damageTaken:p.damageTaken??0,shopBuffs:structuredClone(p.shopBuffs??{}),fodderQueue:[...(p.fodderQueue??[])],
     tavernCasts:p.tavernCasts??0,elementsPlayed:p.elementsPlayed??0,elementShopBuff:p.elementShopBuff??0,stonePowers:[...(p.stonePowers??[])],
-    activeTribes:[...(p.activeTribes??TRIBES)],lastBattle:p.lastBattle??null,gemAtk:p.gemAtk??0,gemHp:p.gemHp??0,spellAtk:spellBonus(p,'spellAtk'),spellHp:spellBonus(p,'spellHp'),undeadAtk:p.undeadAtk??0,turnSpent:p.turnSpent??0,capBonus:p.capBonus??0,goldPlayed:p.goldPlayed??0,hand:copy(p.hand),board:copy(p.board),shop:copy(p.shop).map(c=>c&&p.cryDiscounts?.[0]&&BATTLECRIES.has(c.tag)?{...c,discount:(c.discount??0)+p.cryDiscounts[0]}:c),discover:copy(p.discover)};
+    activeTribes:[...(p.activeTribes??TRIBES)],lastBattle:p.lastBattle??null,gemAtk:p.gemAtk??0,gemHp:p.gemHp??0,spellAtk:spellBonus(p,'spellAtk'),spellHp:spellBonus(p,'spellHp'),undeadAtk:p.undeadAtk??0,turnSpent:p.turnSpent??0,capBonus:p.capBonus??0,goldPlayed:p.goldPlayed??0,hand:copy(p.hand),board:copy(p.board),shop:copy(p.shop).map(c=>minion(c)&&powerOf(p)==='sindragosa'?{...c,shopPrice:Math.min(2,c.shopPrice??c.buyCost??3)}:c).map(c=>c&&p.cryDiscounts?.[0]&&BATTLECRIES.has(c.tag)?{...c,discount:(c.discount??0)+p.cryDiscounts[0]}:c),discover:copy(p.discover)};
 }
-export function recruit(p,policy,turn,shopR,policyR,record,stock,check) {
-  p.gold=Math.min(10,turn+2)+(p.capBonus??0)+Number((p.power??p.hero)==='broker' && turn>=3);
+export function recruit(p,policy,turn,shopR,policyR,record,stock,check,ids=record?makeIdentities():null) {
+  p.gold=Math.min(10,turn+2)+(p.capBonus??0);
   startSpells(p,turn);
   if(turn>1 && p.tier<6) p.cost=Math.max(0,p.cost-1);
   p.frozen=false;p.activeTribes=stock.active;
   for(const c of [...p.board,...p.hand,...p.shop].filter(Boolean)){delete c.tempKeys;delete c.copiedRattles;}
   for(const c of p.board)if(c.tag==='scout')c.scoutTier=Math.min(6,(c.scoutTier??1)+1);
   startPirates(p,shopR);mechStart(p);
-  const log=record?{seat:p.seat,start:observe(p,turn),decisions:[]}:null;
-  let done=false,finalizing=null;const clock=new RecruitClock();
-  while(clock.next<ROUND_MS) {
+  const opening=[];
+  if(powerOf(p)==='afkay'&&turn===3&&!p.afkReward){p.afkReward=true;const cx=tavernContext(p,shopR,stock,opening,turn);cx.enqueue('tier:3');cx.enqueue('tier:4');cx.next();}
+  const log=record?{seat:p.seat,start:observe(p,turn),opening,decisions:[]}:null;
+  const track=record?stateTimeline():null;
+  if(record){log.minionStates=track.frames;track.save({stage:'start'},recruitRows(p,log.start,ids),true);}
+  const skipped=powerOf(p)==='afkay'&&turn<=2;
+  let done=skipped,finalizing=null;const clock=new RecruitClock();
+  while(!skipped&&clock.next<ROUND_MS) {
     const v=observe(p,turn), allowed=legal(v);
     v.clock=clock.view();
     const choice=finalizing?{action:finalizing.end}:policy.act(v,allowed.slice(),policyR);
@@ -67,7 +77,8 @@ export function recruit(p,policy,turn,shopR,policyR,record,stock,check) {
     if(op==='freeze')p.frozen=true;
     if(op==='end')done=true;
     const paid=op==='buy'?price(v.shop[i]):op==='level'?p.cost:op==='roll'?1:0;
-    const context=()=>tavernContext(p,shopR,stock,events,turn);
+    const context=()=>tavernContext(p,shopR,stock,events,turn,ids?.inherit);
+    if(op==='power')usedPower(p,zone,Number(idx),context(),stock,shopR,turn,events);
     if(op==='level'){p.gold-=paid;p.tier++;p.cost=COST[p.tier]??null;context().spendGold(paid);}
     if(op==='roll'){
       const free=p.freeRolls>0,payer=!free&&rollPayer(p,turn);
@@ -79,12 +90,12 @@ export function recruit(p,policy,turn,shopR,policyR,record,stock,check) {
       if(!free&&!payer)context().spendGold(1);
     }
     if(op==='buy'){card=p.shop[i];if(BATTLECRIES.has(card.tag))p.cryDiscounts?.shift();const life=card.tag==='dig';if(life&&paid)heroDamage(p,paid,card.name,e=>events.push(e));else p.gold-=paid;p.shop[i]=null;delete card.discount;delete card.shopPrice;delete card.extra;
-      stonePurchase(p,card);
+      bought(p,events);stonePurchase(p,card);
       events.push(acquire(p,card,()=>entered(p.board,shopR)));onPurchase(p,paid);
       const cx=context();cx.spendGold(life?0:paid);
       for(const u of p.board.filter(c=>c.tag==='artisan'&&!c.missionDone)){u.progress=(u.progress??0)+1;if(u.progress>=5){u.missionDone=true;cx.enqueue('tier:4',mult(u));}}
-      cx.next();}
-    if(['cast','play','activate','discover'].includes(op))card=tavernContext(p,shopR,stock,events,turn).execute(action);
+      cx.next();policy.onBought?.(v.shop[i]);}
+    if(['cast','play','activate','discover'].includes(op))card=context().execute(action);
     if(op==='sell'){card=p.board[i];const cx=tavernContext(p,shopR,stock,events,turn);
       sellUnit(p,card,shopR,stock,cx.enqueue,e=>events.push(e));cx.next();}
     if(!['play','cast','discover','activate'].includes(op)&&p.board.some(c=>c.tag==='survivalDrake'&&!c.missionDone&&c.atk>=6)){const cx=context().ctx;for(const u of p.board)dragonMission(cx,u);}
@@ -92,6 +103,7 @@ export function recruit(p,policy,turn,shopR,policyR,record,stock,check) {
     if(check)check();
     if(record)log.decisions.push({atMs,action,reason,card:card?label(card):null,goldBefore:before,goldAfter:p.gold,events:events.filter(Boolean),
       ...(op==='roll'?{shopAfter:p.shop.map(x=>x.name)}:{})});
+    if(record)track.save({stage:'action',step:log.decisions.length,atMs},recruitRows(p,observe(p,turn),ids));
     if(done||p.hp<=0) break;
   }
   const automatic=[];
@@ -100,29 +112,36 @@ export function recruit(p,policy,turn,shopR,policyR,record,stock,check) {
     automatic.push({type:'timeout-discover',card:c.name});}
   for(let pass=0,total=maxRepeat(p.board,'drakkari');pass<total&&!(p.hp<=0);pass++){
     const ctx=tavernContext(p,shopR,stock,automatic,turn).ctx;
+    endHero(p,ctx);
     for(const u of p.board.slice())if(p.board.includes(u)&&hasEnd(u))endUnit(ctx,stock,u);
     for(const u of p.board)dragonMission(ctx,u);
     endPirates(p,shopR,turn,e=>automatic.push(e),pass,{surfers:false});
   }
   if(check)check();
-  if(record) {log.clock={limitMs:ROUND_MS,minGapMs:GAP_MS,actions:clock.count,endedAtMs:done||p.hp<=0?clock.last:ROUND_MS,reason:p.hp<=0?'eliminated':done?'ended':'timeout'};
-    log.automatic=automatic;log.end=observe(p,turn);}
+  if(powerOf(p)==='sindragosa'&&p.hp>0)p.frozen=true;
+  if(record) {log.clock={limitMs:ROUND_MS,minGapMs:GAP_MS,actions:clock.count,endedAtMs:skipped?0:done||p.hp<=0?clock.last:ROUND_MS,reason:skipped?'skipped':p.hp<=0?'eliminated':done?'ended':'timeout'};
+    log.automatic=automatic;log.end=observe(p,turn);track.save({stage:'end'},recruitRows(p,log.end,ids),true);
+    const route=policy.route?.(log.end);if(route)log.undeadRoute=route;}
   return log;
 }
 
-export function runGame(seed,policies,{record=true,auditStock=false,activeTribes}={}) {
+export function runGame(seed,policies,{record=true,auditStock=false,activeTribes,heroes=true,initialHealth=startingHealth()}={}) {
+  if(typeof heroes!=='boolean')throw Error('heroes must be boolean');
+  const ruleset=gameRuleset(heroes,initialHealth);
   if(policies.length!==8) throw Error('Need eight seats');
+  // A stateful rule opponent must not share its tribe lock across seats or matches.
+  policies=policies.map(p=>p.forSeat?.()??p);
   const master=rng(seed), stream=()=>rng(Math.floor(master()*4294967296));
-  const draftR=stream(), pairR=stream(), combatR=stream(), tieR=stream();
+  const draftR=stream();
+  const pairR=stream(), combatR=stream(), tieR=stream();
   const sr=policies.map(stream), pr=policies.map(stream);
   const shopOrderR=stream(),stock=new Stock(activeTribes??shuffled(TRIBES,rng((seed^0x716fec31)>>>0)).slice(0,5));
-  const ties=shuffled([0,1,2,3,4,5,6,7],tieR), draft=[];
-  const ps=policies.map((policy,seat)=>{
-    const offer=shuffled(HEROES,draftR).slice(0,2);
-    const hero=policy.hero(offer.map(x=>({...x})),pr[seat]); if(!offer.some(h=>h.id===hero)) throw Error('Illegal hero');
-    draft.push({seat,policy:policy.name,offer:offer.map(h=>h.id),hero});
-    return {seat,hero,activeTribes:stock.active,hp:startingHealth(hero),undeadAtk:0,board:[],hand:[],shop:[],discover:[],frozen:false,tier:1,cost:COST[1]};
+  const ties=shuffled([0,1,2,3,4,5,6,7],tieR);
+  const seats=heroes?draftHeroes(policies,draftR,pr).map(s=>({...s,initialHealth})):policies.map((p,seat)=>({seat,policy:p.name,initialHealth,initialArmor:0}));
+  const ps=seats.map(({seat,hero,initialArmor})=>{
+    return {seat,...(heroes?{hero}:{heroes:false}),armor:initialArmor,activeTribes:stock.active,hp:initialHealth,undeadAtk:0,board:[],hand:[],shop:[],discover:[],frozen:false,tier:1,cost:COST[1]};
   });
+  const seatIds=record?ps.map(()=>makeIdentities()):[];
   const history=[], knocked=[]; let ghost=null, turn=0;
   const living=()=>ps.filter(p=>p.hp>0);
   while(living().length>1 && turn<60){
@@ -135,7 +154,7 @@ export function runGame(seed,policies,{record=true,auditStock=false,activeTribes
     for(const p of order)fillShop(p,stock,sr[p.seat],{refresh:!p.frozen});
     const check=auditStock?()=>stock.verify(ps):null;
     if(check)check();
-    const shops=order.map(p=>recruit(p,policies[p.seat],turn,sr[p.seat],pr[p.seat],record,stock,check));
+    const shops=order.map(p=>recruit(p,policies[p.seat],turn,sr[p.seat],pr[p.seat],record,stock,check,seatIds[p.seat]));
     const before=new Map(live.map(p=>[p.seat,p.hp]));
     const survivors=living(),queue=survivors.length>1?shuffled(survivors,pairR):[], battles=[];
     const damageCap=combatDamageCap(turn,survivors.length); // all simultaneous pairings share one cap
@@ -148,15 +167,15 @@ export function runGame(seed,policies,{record=true,auditStock=false,activeTribes
       const loser=[b,a][result.winner]; if(loser && loser!==ghost){loseHealth(loser,damage);loser.damageTaken=(loser.damageTaken??0)+damage;}
       if(record)battles.push({left:a.seat,right:b.seat,ghost:b===ghost,...result,rawDamage,damageCap,damage});
     }
-    // Same-round ties: lowest health before combat places last, then seeded draft order.
+    // Same-round ties: lowest health before combat places last, then seeded seat order.
     const fallen=live.filter(p=>p.hp<=0).sort((a,b)=>before.get(a.seat)-before.get(b.seat)||ties[a.seat]-ties[b.seat]);
     for(const p of fallen)knocked.push(p.seat);
     if(fallen.length)ghost=structuredClone(fallen.at(-1));
     for(const p of fallen)release(p,stock);
     if(check)check();
-    if(record)history.push({turn,recruit:shops,battles,knocked:fallen.map(x=>x.seat),hp:ps.map(x=>Math.max(0,x.hp))});
+    if(record)history.push({turn,recruit:shops,battles,knocked:fallen.map(x=>x.seat),hp:ps.map(x=>Math.max(0,x.hp)),armor:ps.map(x=>x.armor??0)});
   }
   const rest=living().sort((a,b)=>b.hp-a.hp||ties[b.seat]-ties[a.seat]);
   const rank=[...rest.map(x=>x.seat),...knocked.reverse()];
-  return {ruleset:RULESET,seed,activeTribes:[...stock.active],draft,turns:turn,end:rest.length<=1?'last-standing':'turn-limit',rank,...(record?{history}:{})};
+  return {ruleset,seed,activeTribes:[...stock.active],seats,turns:turn,end:rest.length<=1?'last-standing':'turn-limit',rank,...(record?{history}:{})};
 }

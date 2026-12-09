@@ -15,7 +15,7 @@ const z=()=>0,stats=c=>[c.atk,c.hp];let stock;
 test.beforeEach(()=>{stock=new Stock(['龙']);});
 function unit(tag,golden=false){const c=dragonCards.find(c=>c.tag===tag)??CARDS.find(c=>c.tag===tag);assert(c,tag);
   return {...c,golden,atk:c.atk*(golden?2:1),hp:c.hp*(golden?2:1),stockCopies:0};}
-const seat=(...board)=>({hero:'warden',tier:6,hp:30,gold:10,board,shop:[],hand:[],discover:[],activeTribes:stock.active});
+const seat=(...board)=>({tier:6,hp:30,gold:10,board,shop:[],hand:[],discover:[],activeTribes:stock.active});
 const wall=()=>seat({name:'dummy',atk:80,hp:999,tier:1});
 const act=(p,s,turn=1,r=z)=>{assert(legal(observe(p,turn)).includes(s),s);return tavernContext(p,r,stock,[],turn).execute(s);};
 const play=(p,tag,suffix='')=>{p.hand.unshift(unit(tag));act(p,'play:0'+suffix);};

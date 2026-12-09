@@ -1,4 +1,4 @@
-import {applyPerk,pick,shuffled} from './rules.mjs';
+import {pick,shuffled} from './rules.mjs';
 import {owned} from './stock.mjs';
 import {isSpell,isUndead,price} from './undead.mjs';
 import {minion as isMinion,pirate,hasType} from './pirate-cards.mjs';
@@ -20,7 +20,7 @@ function strength(board){
   },0);
 }
 function option(v,u){
-  const unit=applyPerk(u,v.hero), base=strength(v.board);
+  const unit=u, base=strength(v.board);
   if(v.board.length<7) return {gain:strength([...v.board,unit])-base,remove:-1};
   return v.board.map((_,i)=>({gain:strength([...v.board.filter((_,j)=>j!==i),unit])-base,remove:i}))
     .reduce((a,b)=>a.gain>b.gain?a:b);
@@ -35,7 +35,6 @@ function candidate(v,u,pairs){
 }
 function makePlanner(pairs){return {
   name:pairs?'三连策略':'仅战力估值',
-  hero:offer=>['broker','smith','blade','warden'].find(id=>offer.some(h=>h.id===id)),
   act(v,allowed){
     if(v.discover?.length){
       const options=v.discover.map((u,i)=>({i,...((isSpell(u)||u.kind==='power')?{score:u.tag==='fort'?5:6,n:0}:candidate(v,u,pairs))})).sort((a,b)=>b.score-a.score);
@@ -61,6 +60,11 @@ function makePlanner(pairs){return {
       const [,i,,j]=a.split(':'),src=v.board[i],u=v.board[j];return {a,score:src.tag==='skulker'?sacrifice(u):
         (v.gold===1||v.gold>=4?1:-5)+(u.tag==='ossifier'?4:0)-(u.rituals??0)};}).sort((a,b)=>b.score-a.score);
     if(abilities[0]?.score>0)return choose(abilities[0].a,'利用发动目标的亡语、铸币或召唤收益');
+    if(v.gold===1||v.gold>=4){
+      const targets=allowed.filter(k=>k.startsWith('power:0:board:')).sort((a,b)=>v.board[+b.split(':')[3]].atk-v.board[+a.split(':')[3]].atk);
+      if(targets.length)return choose(targets[0],'对己方随从使用英雄技能');
+      if(v.power==='galakrond'&&v.gold>=4){const a=allowed.find(k=>k.startsWith('power:0:shop:'));if(a)return choose(a,'提升酒馆随从星级');}
+    }
     const curve=[0,2,5,7,9,11][v.tier]??99;
     if(pairs && v.hand.some(u=>u.golden) && v.tier<5 && v.hp>=16 && allowed.includes('level') && v.turn>=curve-1)
       return choose('level','金色随从还在手中；先升本，再打出拿更高星发现');
@@ -87,7 +91,7 @@ function makePlanner(pairs){return {
       if(v.gold<3)return choose('freeze-end','冻结商店，留下对子的第三张');
     }
     const pairTargets=pairs && [...v.board,...v.hand].some(u=>!u.golden && owned(v,u)===2);
-    const budget=Math.min(10,v.turn+2)+Number(v.hero==='broker' && v.turn>=3);
+    const budget=Math.min(10,v.turn+2);
     if(pairTargets && v.hp>14 && upgrade && v.tier>=2 && v.board.length>=5 && v.gold===budget &&
         v.gold>=4 && v.gold-v.cost<3 && (!best || best.score<3))
       return choose('roll','升本后买不起牌；先花一金找第三张，留三金可买');
@@ -101,7 +105,7 @@ function makePlanner(pairs){return {
     if(spell>=0 && !v.hand.some(isSpell))return choose('buy:'+spell,'按当前折后价购买法术');
     const cheap=offers.find(x=>x.score>0 && allowed.includes('buy:'+x.i));
     if(cheap)return choose('buy:'+cheap.i,'购买可负担的随从');
-    if(v.gold>=4) return choose('roll',pairTargets?'找第三张或能立即提升场面的牌，保留买牌金币':'刷新后仍留有买一个随从的金币');
+    if(v.gold>=4) return choose(allowed.includes('power')?'power':'roll',pairTargets?'找第三张或能立即提升场面的牌，保留买牌金币':'刷新后仍留有买一个随从的金币');
     if(best && best.gain>=Math.max(5,3*v.tier) && v.gold<3 && v.turn>1)return choose('freeze-end','金币用完，保留下一轮值得买的随从');
     return choose('end','结束招募，保留当前阵容');
   },
@@ -115,7 +119,6 @@ export const planner=makePlanner(true),greedy=makePlanner(false);
 // A playable baseline: same economy and legal interface, but no board valuation.
 export const baseline={
   name:'随机购买基线',
-  hero:(offer,r)=>pick(offer,r).id,
   act(v,allowed,r){
     if(v.discover?.length)return choose(pick(allowed,r),'随机选择一个发现候选');
     const casts=allowed.filter(a=>a.startsWith('cast:')&&!a.includes(':shop:'));

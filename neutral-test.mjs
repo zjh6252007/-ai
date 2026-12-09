@@ -11,7 +11,7 @@ import {CHEST} from './pirate-cards.mjs';
 import {advanceChest,gild} from './piracy.mjs';
 const R=()=>0, noop=()=>{}, ai=act=>({act:v=>({action:act(v)}),order:v=>v.board.map((_,i)=>i)});
 const card=(tag,g=false)=>{const c={...([...NEUTRALS,...CARDS].find(x=>x.tag===tag)),stockCopies:0};assert.ok(c.name,tag);if(g)gild(c);return c;};
-const p0=(board=[])=>({seat:0,hero:'warden',hp:30,gold:10,undeadAtk:0,tier:5,cost:10,board,shop:[],hand:[],discover:[]});
+const p0=(board=[])=>({seat:0,hp:30,gold:10,undeadAtk:0,tier:5,cost:10,board,shop:[],hand:[],discover:[]});
 const step=(p,a,s=new Stock(),turn=1)=>{assert.ok(legal({...p,turn}).includes(a),a);const es=[];tavernContext(p,R,s,es,turn).execute(a);return es;};
 const enemy=(atk=50,hp=999)=>p0([{name:'靶',atk,hp,tier:1}]);
 test('26 neutral identities, printed normal/gold stats, correctly scoped metadata and no invented tribal tag',()=>{
@@ -41,7 +41,7 @@ test('lobby is selected once per game, seeded by default; explicit empty lobby c
  const out=runGame(17,Array(8).fill(planner),{record:false});assert.equal(out.activeTribes.length,5);assert.deepEqual(out,runGame(17,Array(8).fill(planner),{record:false}));
 });
 test('three deterministic full lobbies actually play each conditional neutral only when its required tribe is enabled',()=>{
- for(const [seed,tag,activeTribes] of [[0,'robber',['亡灵']],[2,'kangor',['机械']],[5,'herder',['野猪人']]]){const c=card(tag),g=runGame(seed,Array(8).fill(planner),{auditStock:true,activeTribes});assert.ok(g.activeTribes.includes(c.requiresTribe));
+ for(const [seed,tag,activeTribes] of [[0,'robber',['亡灵']],[13,'kangor',['机械']],[13,'herder',['野猪人']]]){const c=card(tag),g=runGame(seed,Array(8).fill(planner),{auditStock:true,activeTribes});assert.ok(g.activeTribes.includes(c.requiresTribe));
  assert.ok(g.history.some(h=>h.recruit.some(r=>r.decisions.some(d=>d.action.startsWith('play:')&&d.card?.replace('金色·','')===c.name))));}
 });
 test('patron fills the seventh spot once; traveler gets a ticket for surviving (not merely winning)',()=>{

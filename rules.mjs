@@ -8,21 +8,24 @@ import {ELEMENTALS} from './elemental-cards.mjs';
 import {UNDEAD} from './undead.mjs';
 import {NEUTRALS} from './neutral.mjs';
 import {PIRATES} from './pirate-cards.mjs';
-export const RULESET = 'mini-tavern-v14-capped-damage-45hp';
-export const BASE_HERO_HP = 45;
-export const startingHealth = hero => BASE_HERO_HP + (hero==='warden'?6:0);
+export const LEGACY_HERO_30 = 'mini-tavern-v16-nine-heroes-30hp', LEGACY_NO_HERO_30 = 'mini-tavern-v16-no-heroes-30hp';
+export const RULESET = 'mini-tavern-v17-nine-heroes-60hp';
+export const NO_HERO_RULESET = 'mini-tavern-v17-no-heroes-60hp';
+export const BASE_HERO_HP = 60;
+export const isNoHeroRuleset=id=>id===NO_HERO_RULESET||id===LEGACY_NO_HERO_30;
+export function gameRuleset(heroes,hp){
+ if(hp===BASE_HERO_HP)return heroes?RULESET:NO_HERO_RULESET;
+ if(hp===30)return heroes?LEGACY_HERO_30:LEGACY_NO_HERO_30;
+ throw Error('Unsupported starting health: '+hp);
+}
+export const startingHealth = () => BASE_HERO_HP;
 // Count actual living heroes after recruitment; a ghost is never a fifth player.
 // null denotes uncapped and survives JSON replay serialization.
 export function combatDamageCap(turn,alive){
   return alive<=4 ? null : turn<=3 ? 5 : turn<=7 ? 10 : 15;
 }
 export const COST = [null, 5, 7, 8, 9, 10];
-export const HEROES = [
-  {id:'warden', name:'守门人', perk:'初始多 6 点生命'},
-  {id:'smith', name:'铸甲师', perk:'每个打出的随从获得 +1 生命'},
-  {id:'blade', name:'铸刃师', perk:'每个打出的随从获得 +1 攻击'},
-  {id:'broker', name:'经纪人', perk:'从第三回合起每回合多 1 金币'},
-];
+export {HEROES} from './hero-roster.mjs';
 // growth: at end of recruiting, gain +1/+1 with another friendly of same tribe.
 const rows = [
  ['齿轮鼠','机械',1,2,3,''],['青鳍卫','鱼人',1,2,2,'taunt'],['巢穴狼','野兽',1,3,2,''],
@@ -41,7 +44,4 @@ export function rng(seed) {
 export const pick=(xs,r)=>xs[Math.floor(r()*xs.length)];
 export function shuffled(xs,r) {
   const a=xs.slice(); for(let i=a.length-1;i>0;i--){let j=Math.floor(r()*(i+1));[a[i],a[j]]=[a[j],a[i]];} return a;
-}
-export function applyPerk(unit, hero) {
-  return {...unit, atk:unit.atk+Number(hero==='blade'), hp:unit.hp+Number(hero==='smith')};
 }

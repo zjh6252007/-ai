@@ -11,7 +11,7 @@ import {displayed,startSpells,endSpells} from './spell-effects.mjs';
 const zero=()=>0;
 const copy=tag=>({...CARDS.find(c=>c.tag===tag),stockCopies:0});
 const u=(tribe,atk=2,hp=3)=>({name:tribe+'靶',tribe,atk,hp,tier:1,stockCopies:0});
-const seat=(board=[])=>({seat:0,hero:'smith',hp:30,gold:8,tier:6,board,hand:[],shop:[],discover:[]});
+const seat=(board=[])=>({seat:0,hp:30,gold:8,tier:6,board,hand:[],shop:[],discover:[]});
 const stats=c=>[c.atk,c.hp];
 function exec(p,s,a,r=zero,turn=1){
   assert.ok(legal(observe(p,turn)).includes(a),a);const es=[];
@@ -130,8 +130,8 @@ test('seven-star effects require injection; combat spells affect only the next b
   cast(p,s,'cutlery');assert.deepEqual(stats(p.board[0]),[9,14]);cast(p,s,'ascend');
   assert.ok(p.discover.length&&p.discover.every(c=>c.tier===7&&c.stockCopies===0));exec(p,s,'discover:0');
   assert.equal(p.hand[0].tier,7);
-  cast(p,s,'identity');assert.ok(p.discover.every(x=>x.kind==='power'&&x.id!==p.hero));const choice=p.discover[0].id;
-  exec(p,s,'discover:0');assert.equal(p.power,choice);assert.equal(p.hand.length,1);
+  p.hero='george';p.armor=15;cast(p,s,'identity');assert.ok(p.discover.length===3&&p.discover.every(c=>c.kind==='power'&&c.id!==p.hero));
+  const pick=p.discover[0].id;exec(p,s,'discover:0');assert.equal(p.power,pick);assert.equal(p.hero,'george');assert.equal(p.armor,15);
 });
 test('three partner spells move the actual reserved cards, including unchosen discovery options',()=>{
   const s=new Stock(),p=seat(),q=seat();p.partner=q;p.shop=[s.draw(c=>c.tier===1,zero)];const first=p.shop[0];

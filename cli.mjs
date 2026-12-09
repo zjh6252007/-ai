@@ -1,12 +1,15 @@
 import {readFileSync,writeFileSync} from 'node:fs';
 import {actor,weightHash} from './learned-policy.mjs';
 import {turn24} from './scheduled-level.mjs';
+import {IDS,makeProfile,defaultRules} from './rule-profiles.mjs';
 import {CURVE_ID,curveBuyer} from './curve-buyer.mjs';
 import {loadModel} from './selfplay.mjs';
+import {defaultModelURL} from './default-model.mjs';
+import {isNoHeroRuleset,startingHealth} from './rules.mjs';
+import {HEROES,byHero} from './hero-roster.mjs';
 import {runGame,fight} from './engine.mjs';
 import {planner,baseline,greedy} from './agents.mjs';
 import {label} from './stock.mjs';
-import {HEROES} from './rules.mjs';
 import {UNDEAD,RITUAL,TOMBS,PACK} from './undead.mjs';
 import {QLIST,QUILBOARS,GOLEM} from './quilboar.mjs';
 import {DLIST,isDemon,STAFF,MADNESS,FODDER} from './demon-cards.mjs';
@@ -26,8 +29,9 @@ const args=process.argv.slice(2), cmd=args.shift()??'game';
 function opt(key,def){const i=args.indexOf('--'+key);if(i<0)return def;
   if(!args[i+1] || args[i+1].startsWith('--'))throw Error('Missing --'+key+' value');return args[i+1];}
 function num(key,def,min,max){let n=Number(opt(key,def));if(!Number.isSafeInteger(n)||n<min||n>max)throw Error('Invalid --'+key);return n;}
-const hero=id=>HEROES.find(x=>x.id===id).name;
-const verb={freeze:'冻结',move:'换位',activate:'发动',level:'升本',roll:'刷新',buy:'购买',cast:'施放',play:'打出',sell:'出售',end:'结束',discover:'发现选择','freeze-end':'冻结并结束'};
+// Display only: archived replays retain their historical draft.
+const legacyHero=id=>({warden:'守门人',smith:'铸甲师',blade:'铸刃师',broker:'经纪人'}[id]??id);
+const verb={power:'英雄技能',freeze:'冻结',move:'换位',activate:'发动',level:'升本',roll:'刷新',buy:'购买',cast:'施放',play:'打出',sell:'出售',end:'结束',discover:'发现选择','freeze-end':'冻结并结束'};
 function seaEvent(e){
   if(['coiler-summon','rat-summon','turtle-summon','cub-summon','monkey-summon','tabby-summon'].includes(e.type))return e.source+' 召唤 '+(e.name??e.card);
   if(['dragon-gain','beast-spell','gryphon-gain','loti-seven','chameleon-copy'].includes(e.type))return e.source+' → '+e.card;
@@ -38,6 +42,11 @@ function seaEvent(e){
   if(e.type==='combat-cast')return e.source+' 施放闪亮的戒指（+'+e.atk+'/+'+e.hp+'）';
   if(e.type==='dragon-mission')return e.source+' 达成使命，永久获得圣盾';
   if(e.type==='shield-lost')return e.source+' 失去圣盾';
+  if(e.type==='hero-power')return e.source+' 使用'+e.skill+(e.target?' → '+e.target:'');
+  if(e.type==='hero-buff')return e.source+' → '+e.target+' +'+e.atk+'/+'+e.hp;
+  if(e.type==='sulfuras-unlocked')return '购买满 12 张牌，已解锁萨弗拉斯';
+  if(e.type==='wingmen')return '左膀右臂：'+e.source+' 立即攻击';
+  if(e.type==='hero-offer')return e.source+'：'+e.options.join(' / ');
   if(e.type==='hero-damage')return e.source+'：英雄受到 '+e.amount+' 点伤害'+(e.rewound?'（已回溯）':'');
   if(e.type==='fodder')return e.source+' 吞食恶魔饲料：+'+e.atk+'/+'+e.hp;
   if(e.type==='consume')return e.source+' 吞食 '+e.target+(e.factor===2?'（双倍属性）':'');
@@ -55,11 +64,13 @@ function seaEvent(e){
   if(e.type==='timeout-discover')return '超时自动结算发现：'+e.card;
 }
 function show(g,seat,focus){
-  const d=g.draft[seat];
+  const d=(g.seats??g.draft)[seat];
   console.log('种子 '+g.seed+' | '+g.ruleset+' | 观察 '+(seat+1)+' 号位（'+d.policy+'）');
-  if(g.learning)console.log('自博弈模型：'+g.learning.games+' 局训练，权重 '+g.learning.sha256.slice(0,12));
+  if(g.learning)console.log('自博弈模型：'+g.learning.schema+'，本架构 '+g.learning.games+' 局训练，权重 '+g.learning.sha256.slice(0,12));
   if(g.activeTribes)console.log('本局种族：'+(g.activeTribes.join('、')||'仅中立'));
-  console.log('选英雄：'+d.offer.map(hero).join(' / ')+' → '+hero(d.hero));
+  if(d.hero&&d.initialArmor!==undefined)console.log('选英雄：'+d.offer.map(id=>byHero.get(id)?.name??id).join(' / ')+' → '+byHero.get(d.hero).name+'｜'+(d.initialHealth??30)+' 生命，'+d.initialArmor+' 护甲');
+  else if(d.hero)console.log('历史选英雄：'+d.offer.map(legacyHero).join(' / ')+' → '+legacyHero(d.hero));
+  else console.log(d.initialHealth===undefined?'无英雄对局：全员 45 生命，无英雄技能。':`无英雄对局：全员 ${d.initialHealth} 生命，${d.initialArmor} 初始护甲，无英雄技能。`);
   if(focus>g.turns)throw Error('本局共 '+g.turns+' 回合');
   for(const h of g.history){
     if(focus && h.turn!==focus)continue;
@@ -69,7 +80,7 @@ function show(g,seat,focus){
     const side=b?Number(b.left!==seat):0;
     const outcome=b?'对 '+((side?b.left:b.right)+1)+' 号'+(b.ghost?'的残影':'')+'：'+(b.winner===-1?'平局':b.winner===side?'胜，造成 '+b.damage+' 伤害':'负，受到 '+b.damage+' 伤害'):rec.end.hp<=0?'招募阶段淘汰':'无需战斗';
     const capped=b?.rawDamage>b?.damage?'（原始 '+b.rawDamage+'，封顶 '+b.damageCap+'）':'';
-    console.log('回合 '+String(h.turn).padStart(2)+' | '+rec.start.gold+' 金 | 酒馆 '+rec.end.tier+' | '+outcome+capped+' | 生命 '+rec.start.hp+' → '+h.hp[seat]);
+    console.log('回合 '+String(h.turn).padStart(2)+' | '+rec.start.gold+' 金 | 酒馆 '+rec.end.tier+' | '+outcome+capped+' | 生命 '+rec.start.hp+' → '+h.hp[seat]+(h.armor?' | 护甲 '+rec.start.armor+' → '+h.armor[seat]:''));
     if(focus){
       console.log('  商店：'+rec.start.shop.map(x=>x.name).join('、'));
       for(const d of rec.decisions){
@@ -108,7 +119,8 @@ function show(g,seat,focus){
 try{
   const seed=num('seed',42,0,4294967295);
   const arg=opt('tribes',null),activeTribes=arg===null?undefined:arg==='无'?[]:arg.split(/[,，、]/).map(t=>t.trim());
-  if(cmd==='spells'){const s=new Stock(activeTribes??TRIBES);
+  if(cmd==='heroes'){for(const h of HEROES)console.log(h.name+'｜'+startingHealth()+' 生命｜'+h.armor+' 护甲｜'+h.power+'（'+(h.cost==null?'被动':h.cost+' 金')+'）：'+h.text);}
+  else if(cmd==='spells'){const s=new Stock(activeTribes??TRIBES);
     const list=tavernSpells(num('tier',6,1,6),s.active,args.includes('--paired'));list.forEach(showSpell);
     console.log('符合条件的常规法术：'+list.length+' 张。');
     if(args.includes('--special'))SPELLS.filter(c=>c.tier===7).forEach(showSpell);
@@ -170,15 +182,21 @@ try{
     let seat=num('seat',1,1,8)-1, focus=num('round',0,0,60);
     let g;
     if(cmd==='game'){
-      const mode=opt('policy','learned');if(!['learned','planner',CURVE_ID].includes(mode))throw Error('策略选项为 learned、planner 或 '+CURVE_ID);
+      const mode=opt('policy','learned'),fixed=IDS.includes(mode)||mode==='four-mix';
+      if(!['learned','planner',CURVE_ID,...IDS,'four-mix'].includes(mode))throw Error('策略选项：learned、planner、'+[CURVE_ID,...IDS,'four-mix'].join('、'));
+      const rulesFile=opt('tribe-rules',null);
+      if(rulesFile&&!['balanced','four-mix'].includes(mode))throw Error('--tribe-rules 仅用于综合 AI');
+      const tribeRules=rulesFile?JSON.parse(readFileSync(rulesFile,'utf8')):defaultRules;
       if(mode!=='learned'&&args.includes('--model'))throw Error('--model 仅用于 learned 策略');
-      const model=mode==='learned'?loadModel(opt('model',new URL('./trained-model.json',import.meta.url))):null;
+      const model=mode==='learned'?loadModel(opt('model',defaultModelURL())):null;
       const plan=opt('level-plan','model');if(!['model','2,4'].includes(plan))throw Error('--level-plan: model 或 2,4');
       const ruleSeat=args.includes('--rule-seat')?num('rule-seat',1,1,8)-1:-1;
-      if((mode===CURVE_ID||ruleSeat>=0)&&plan!=='model')throw Error('固定开局策略不能叠加');
-      const seats=Array.from({length:8},(_,i)=>{if(mode===CURVE_ID||i===ruleSeat)return curveBuyer;
+      if(fixed&&ruleSeat>=0)throw Error('--rule-seat 与固定 AI 模式不叠加');
+      if((fixed||mode===CURVE_ID||ruleSeat>=0)&&plan!=='model')throw Error('固定开局策略不能叠加');
+      const seats=Array.from({length:8},(_,i)=>{if(fixed)return makeProfile(mode==='four-mix'?IDS[i%IDS.length]:mode,tribeRules);
+        if(mode===CURVE_ID||i===ruleSeat)return curveBuyer;
         const policy=model?actor(model):planner;return plan==='2,4'?turn24(policy):policy;});
-      g=runGame(seed,seats,{auditStock:args.includes('--audit-stock'),activeTribes});
+      g=runGame(seed,seats,{auditStock:args.includes('--audit-stock'),activeTribes,heroes:!fixed&&!isNoHeroRuleset(model?.ruleset)&&!args.includes('--no-heroes')});
       if(model)g.learning={games:model.games,schema:model.schema,sha256:weightHash(model)};
     }else g=JSON.parse(readFileSync(opt('in','example-replay.json'),'utf8'));
     if(args.includes('--quilboars')){

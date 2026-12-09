@@ -15,7 +15,7 @@ import {planner} from './agents.mjs';
 const R=()=>0, stock=()=>new Stock(['恶魔']);
 const card=(tag,gold=false)=>{const base=[...DEMONS,...CARDS].find(x=>x.tag===tag);assert.ok(base,tag);
   const c={...base,stockCopies:0};if(gold)gild(c);return c;};
-const seat=(board=[])=>({seat:0,hero:'warden',hp:30,gold:10,tier:6,cost:null,activeTribes:['恶魔'],board,hand:[],shop:[],discover:[]});
+const seat=(board=[])=>({seat:0,hp:30,gold:10,tier:6,cost:null,activeTribes:['恶魔'],board,hand:[],shop:[],discover:[]});
 function step(p,action,s=stock()){
   assert.ok(legal(observe(p,1)).includes(action),action);const events=[];
   tavernContext(p,R,s,events,1).execute(action);s.verify([p]);return events;

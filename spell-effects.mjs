@@ -1,3 +1,4 @@
+import {powerOf} from './hero-roster.mjs';
 import {spell,BOWLERS,CRAFTS} from './spell-cards.mjs';
 import {types,kw,spellBuff,spellBonus,menagerie} from './neutral.mjs';
 import {minion,hasType} from './pirate-cards.mjs';
@@ -39,6 +40,7 @@ export function receive(p,c,r,stock,log){
 }
 export function sellUnit(p,c,r,stock,enqueue,log){
   p.board.splice(p.board.indexOf(c),1);stock.put(c);
+  if(powerOf(p)==='gallywix')p.nextGold=(p.nextGold??0)+1;
   const m=c.golden?2:1;p.gold+=c.tag==='turtle'&&p.lastBattle==='loss'?5*m:1;
   for(const u of p.board)if(u.tag==='wrathguard'){const q=p.fodderQueue??=[];q[0]=(q[0]??0)+(u.golden?2:1);}
   if(c.tag==='scout')enqueue('tier:'+(c.scoutTier??1),m);
@@ -146,7 +148,7 @@ export function resolveSpell(c,target,zone,mode,{ctx,stock,enqueue,randomCast,tu
     case 'growthSpell':for(let i=0;i<2;i++)randomCast(target);break;
     case 'goldrinn':bump(p,'beastBonus',1);break;
     case 'devour':{const {atk,hp}=displayed(p,target);sellUnit(p,target,r,stock,enqueue,log);if(bs.length)buff(pick(bs,r),atk,hp);break;}
-    case 'identity':enqueue('power');break;
+    case 'identity':if(p.heroes!==false)enqueue('heroPower');break;
     case 'armor':p.armor=5;break;
     case 'topShelf':refresh({onlySpells:true});break;
     case 'upperHand':case 'nozdormu':case 'share':(p.combatSpells??=[]).push(tag);break;

@@ -10,7 +10,7 @@ import {tavernContext} from './recruit-effects.mjs';
 import {gild,startPirates,endPirates,boxOrAdvance,spend,entered,onPurchase} from './piracy.mjs';
 import {price} from './undead.mjs';
 import {timerDemo,chestDemo,bountyLoopDemo} from './demos.mjs';
-const p0=()=>({tier:3,seat:0,hero:'warden',hp:36,gold:10,cost:8,hand:[],board:[],shop:[],discover:[]});
+const p0=()=>({tier:3,seat:0,hp:36,gold:10,cost:8,hand:[],board:[],shop:[],discover:[]});
 const pirate=(tag,g=false)=>{const c={...PIRATES.find(x=>x.tag===tag),stockCopies:0};if(g)gild(c);return c;};
 const r=()=>0,nop=()=>{},ord=v=>v.board.map((_,i)=>i);
 const play=(p,a,s=new Stock(),turn=1)=>{assert.ok(legal({...p,turn}).includes(a),a);const e=[];tavernContext(p,r,s,e,turn).execute(a);return e;};
@@ -51,7 +51,7 @@ test('a mandatory discover at the deadline auto-settles stock, never consumes a 
   assert.ok(q.automatic.some(x=>x.type==='timeout-discover'));release(p,s);s.verify([]);
 });
 test('all eight AI seats may time out and still enter combat each round, without affecting the next seat',()=>{
-  const ai={...planner,act:()=>({action:'end',delayMs:100000})};
+  const ai={...planner,hero:offer=>offer.find(h=>h.id!=='afkay').id,act:()=>({action:'end',delayMs:100000})};
   const g=runGame(77,Array(8).fill(ai),{auditStock:true});
   assert.equal(g.turns,60);assert.ok(g.history.every(h=>h.recruit.length===8&&h.battles.length===4&&h.recruit.every(x=>x.clock.reason==='timeout'&&!x.decisions.length)));
 });

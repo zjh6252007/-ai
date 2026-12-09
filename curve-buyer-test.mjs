@@ -35,7 +35,7 @@ test('整局：没有六本和额外升本，也没有购买法术',()=>{
   const spells=new Set(SPELLS.map(c=>c.name));
   for(let i=0;i<8;i++){
     const logs=g.history.flatMap(h=>h.recruit.filter(r=>r.seat===i));
-    assert.deepEqual(logs.flatMap(r=>r.decisions.filter(d=>d.action==='level').map(()=>r.start.turn)),CURVE.filter(t=>t<=logs.at(-1).start.turn));
+    assert.deepEqual(logs.flatMap(r=>r.decisions.filter(d=>d.action==='level').map(()=>r.start.turn)),CURVE.map(t=>t===2&&g.seats[i].hero==='afkay'?3:t).filter(t=>t<=logs.at(-1).start.turn));
     for(const r of logs)for(const d of r.decisions.filter(d=>d.action.startsWith('buy:')))assert(!spells.has(d.card),d.card);
   }
 });
