@@ -2,6 +2,15 @@
 
 在离线模拟器里，同一策略的八个席位从选英雄打到淘汰或夺冠。**新检出时默认使用仓库里的 trained-model.json；有本地 trained-state-attention.json 时优先使用该模型**，不调用旧版手写规划器。看回放或跑普通对局不会改变权重；只有训练命令会写模型。使用 Node.js 22 或更新版本，无需额外依赖。
 
+## 海盗 AI（固定规则对手）
+
+海盗 AI 是可单独选择的规则对手，不替换综合 AI，也不加入原四种 AI 的采样或七个固定对手。只买和打出带海盗种族的随从，保留综合 AI 的升本节奏。四、五本用顶尖大盗、船难海贼供给悬赏令；核心为罗杰斯（实际花费 9 币产令）、私掠者（普通两次，金色三次，取最高，不相乘）、老迈的船长（每次酒馆法术结算给海盗 +3/+2）。AI 优先让核心上场再花钱或施法，满场为新核心换位，不卖最后一张在场核心。牌池、触发和训练权重未变。
+
+~~~powershell
+node cli.mjs game --policy pirate --seed 42 --seat 1 --pirates --audit-stock
+node --test pirate-profile-test.mjs pirate-test.mjs rule-profiles-test.mjs fixed-seven-eval-test.mjs
+~~~
+
 ### 四种规则 AI：可单独打，也可作学习模型的陪练
 
 | 参数 | 策略 |

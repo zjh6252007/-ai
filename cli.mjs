@@ -2,6 +2,8 @@ import {readFileSync,writeFileSync} from 'node:fs';
 import {actor,weightHash} from './learned-policy.mjs';
 import {turn24} from './scheduled-level.mjs';
 import {IDS,makeProfile,defaultRules} from './rule-profiles.mjs';
+import {eligible} from './lobby-sampling.mjs';
+import {rng,shuffled} from './rules.mjs';
 import {CURVE_ID,curveBuyer} from './curve-buyer.mjs';
 import {loadModel} from './selfplay.mjs';
 import {defaultModelURL} from './default-model.mjs';
@@ -182,8 +184,8 @@ try{
     let seat=num('seat',1,1,8)-1, focus=num('round',0,0,60);
     let g;
     if(cmd==='game'){
-      const mode=opt('policy','learned'),fixed=IDS.includes(mode)||mode==='four-mix';
-      if(!['learned','planner',CURVE_ID,...IDS,'four-mix'].includes(mode))throw Error('策略选项：learned、planner、'+[CURVE_ID,...IDS,'four-mix'].join('、'));
+      const mode=opt('policy','learned'),fixed=IDS.includes(mode)||mode==='four-mix'||mode==='pirate';
+      if(!['learned','planner',CURVE_ID,...IDS,'four-mix','pirate'].includes(mode))throw Error('策略选项：learned、planner、'+[CURVE_ID,...IDS,'four-mix','pirate'].join('、'));
       const rulesFile=opt('tribe-rules',null);
       if(rulesFile&&!['balanced','four-mix'].includes(mode))throw Error('--tribe-rules 仅用于综合 AI');
       const tribeRules=rulesFile?JSON.parse(readFileSync(rulesFile,'utf8')):defaultRules;
@@ -196,7 +198,9 @@ try{
       const seats=Array.from({length:8},(_,i)=>{if(fixed)return makeProfile(mode==='four-mix'?IDS[i%IDS.length]:mode,tribeRules);
         if(mode===CURVE_ID||i===ruleSeat)return curveBuyer;
         const policy=model?actor(model):planner;return plan==='2,4'?turn24(policy):policy;});
-      g=runGame(seed,seats,{auditStock:args.includes('--audit-stock'),activeTribes,heroes:!fixed&&!isNoHeroRuleset(model?.ruleset)&&!args.includes('--no-heroes')});
+      const lobby=activeTribes??(mode==='pirate'?['海盗',...shuffled(eligible.filter(t=>t!=='海盗'),rng((seed^0x716fec31)>>>0)).slice(0,4)]:undefined);
+      if(mode==='pirate'&&!lobby.includes('海盗'))throw Error('海盗 AI 只参加开放海盗的对局');
+      g=runGame(seed,seats,{auditStock:args.includes('--audit-stock'),activeTribes:lobby,heroes:!fixed&&!isNoHeroRuleset(model?.ruleset)&&!args.includes('--no-heroes')});
       if(model)g.learning={games:model.games,schema:model.schema,sha256:weightHash(model)};
     }else g=JSON.parse(readFileSync(opt('in','example-replay.json'),'utf8'));
     if(args.includes('--quilboars')){

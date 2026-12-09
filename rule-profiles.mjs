@@ -5,6 +5,7 @@ import {CARDS} from './rules.mjs';
 import {TRIBES,types} from './neutral.mjs';
 import {body,byOffer,curveBuyer,isShopMinion,recruitChoice} from './curve-buyer.mjs';
 import {standardRecruit} from './standard-spells.mjs';
+import {makePirateProfile} from './pirate-profile.mjs';
 export const LEGACY_PROFILE='rules-v1',PROFILE_VERSION='rules-v2-standard-spells-undead';
 export const PROFILE_NAMES=Object.freeze({standard:'标准 AI',aggressive:'激进 AI',rush:'快攻 AI',balanced:'综合 AI'});
 export const IDS=Object.freeze(Object.keys(PROFILE_NAMES));
@@ -36,6 +37,7 @@ export function compileRules(raw,version=PROFILE_VERSION){
 const cardKey=c=>c.id??knownCards.get(c.name)?.id??c.name;
 export function makeProfile(id,rules=defaultRules,version=PROFILE_VERSION){
  const current=version===PROFILE_VERSION;
+ if(id==='pirate'&&current)return makePirateProfile(BALANCED_CURVE);
  if(!IDS.includes(id))throw Error('未知 AI：'+id);
  const {triggers,ranks}=compileRules(rules,version);
  function spawn(){
