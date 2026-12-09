@@ -38,14 +38,23 @@ function makePlanner(pairs){return {
   hero:offer=>['broker','smith','blade','warden'].find(id=>offer.some(h=>h.id===id)),
   act(v,allowed){
     if(v.discover?.length){
-      const options=v.discover.map((u,i)=>({i,...(isSpell(u)?{score:u.tag==='fort'?5:6,n:0}:candidate(v,u,pairs))})).sort((a,b)=>b.score-a.score);
+      const options=v.discover.map((u,i)=>({i,...((isSpell(u)||u.kind==='power')?{score:u.tag==='fort'?5:6,n:0}:candidate(v,u,pairs))})).sort((a,b)=>b.score-a.score);
       return choose('discover:'+options[0].i,pairs && options[0].n===2?'这张发现牌能接出下一组三连':'比较发现候选能给阵容带来的提升');
     }
     const spellAction=allowed.find(a=>/^cast:\d+$/.test(a));if(spellAction)return choose(spellAction,'施放手牌中的酒馆法术');
     const discard=allowed.filter(a=>a.startsWith('activate:')&&a.includes(':hand:')).map(a=>({a,c:v.hand[+a.split(':')[3]]})).filter(x=>x.c.tag==='gem'&&!x.c.gemKey);
     if(discard.length&&v.hand.length<=8)return choose(discard[0].a,'用一张普通宝石换取多张');
+    const stone=allowed.find(a=>/^activate:\d+$/.test(a)&&v.board[+a.split(':')[1]].tag==='stoneAge');if(stone)return choose(stone,'强化本回合购买的下一个随从');
+    const dragonstorm=allowed.find(a=>/^activate:\d+$/.test(a)&&v.board[+a.split(':')[1]].tag==='scalelord');
+    if(dragonstorm&&v.board.filter(c=>hasType(c,'龙')).length>=2)return choose(dragonstorm,'用巨龙风暴强化场上的龙');
+    const trigger=allowed.filter(a=>a.startsWith('activate:')&&v.board[+a.split(':')[1]].tag==='engineer');
+    if(trigger.length){const value=a=>{const c=v.board[+a.split(':')[3]];return (c.endAtk??0)+(c.endHp??0)+
+        (['netherDrake','shaman','ignition','felDragon','musician','tideWatcher'].includes(c.tag)?8:1)*(c.golden?2:1);};
+      return choose(trigger.sort((a,b)=>value(b)-value(a))[0],'提前触发一个友方随从的回合结束效果');}
     const thief=allowed.find(a=>/^activate:\d+$/.test(a)&&v.board[+a.split(':')[1]].tag==='thief');if(thief)return choose(thief,'花两金偷取攻击力最高的随从');
     const guard=allowed.filter(a=>a.startsWith('activate:')&&a.includes(':board:')&&v.board[+a.split(':')[1]].tag==='guard').sort((a,b)=>v.board[+b.split(':')[3]].atk-v.board[+a.split(':')[3]].atk)[0];if(guard)return choose(guard,'给主力临时关键词');
+    const chameleon=allowed.find(a=>/^activate:\d+$/.test(a)&&v.board[+a.split(':')[1]].tag==='chameleon');
+    if(chameleon&&v.hand.length<10)return choose(chameleon,'花两金发现随从，并复制它的亡语');
     const banker=allowed.find(a=>/^activate:\d+$/.test(a)&&v.board[+a.split(':')[1]].tag==='banker');
     if(banker&&v.gold>=2&&v.shop.filter(x=>x&&price(x)>0).length>=2)return choose(banker,'先给多张商品降价');
     const abilities=allowed.filter(a=>a.startsWith('activate:')&&a.includes(':board:')).map(a=>{
@@ -61,7 +70,10 @@ function makePlanner(pairs){return {
         if(v.hand[+a.split(':')[1]].tag==='fort')return u.atk*.2+Number(u.tribe==='野猪人');return (u.tag==='taunt'?4:0)-(u.rituals??0)*4-u.hp*.05;};
       return choose(casts.sort((a,b)=>score(b)-score(a))[0],'选择场上的合法施法目标');
     }
-    const hand=v.hand.flatMap((u,i)=>!isMinion(u)||(u.doomTurn===v.turn && !['corpse','winter','maw','handless','gargoyle','deathswarmer'].includes(u.tag))?[]:[{...option(v,u),i,gold:u.golden}]).sort((a,b)=>Number(!!b.gold)-Number(!!a.gold)||b.gain-a.gain);
+    const otherCast=allowed.find(a=>a.startsWith('cast:'));if(otherCast)return choose(otherCast,'选择法术的合法模式或酒馆目标');
+    const magnetic=allowed.filter(a=>a.includes(':magnet:'));
+    if(magnetic.length&&v.board.length>=6)return choose(magnetic.sort((a,b)=>v.board[+b.split(':')[3]].atk-v.board[+a.split(':')[3]].atk)[0],'将磁力组件吸附到场上机械');
+    const hand=v.hand.flatMap((u,i)=>!isMinion(u)||u.unlockTurn>v.turn||(u.doomTurn===v.turn && !['corpse','winter','maw','handless','gargoyle','deathswarmer'].includes(u.tag))?[]:[{...option(v,u),i,gold:u.golden}]).sort((a,b)=>Number(!!b.gold)-Number(!!a.gold)||b.gain-a.gain);
     if(hand.length && v.board.length<7){
       const key='play:'+hand[0].i,plays=allowed.filter(a=>a===key||a.startsWith(key+':'));
       const value=a=>v.hand[hand[0].i].tag==='foodie'?Number(a.endsWith((v.hp<10&&v.hand.length<7)?'gems':'power')):a.includes(':mode:')?Number(a.endsWith(v.board.reduce((s,c)=>s+c.atk-c.hp,0)>0?'health':'attack')):a.includes(':board:')?(['maw','robber'].includes(v.hand[hand[0].i].tag)?sacrifice(v.board[+a.split(':')[3]]):v.board[+a.split(':')[3]].atk):0;

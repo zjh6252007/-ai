@@ -18,7 +18,7 @@ test('26 neutral identities, printed normal/gold stats, correctly scoped metadat
  assert.deepEqual(Array.from({length:7},(_,i)=>NEUTRALS.filter(c=>c.tier===i+1).length),[1,4,4,6,8,2,1]);
  assert.ok(NEUTRALS.every(c=>c.tribes.length===0&&!c.tribe));assert.equal(new Set(NLIST.flatMap(x=>[x.id,x.goldId])).size,52);
  for(const x of NLIST){const g=card(x.tag,true);assert.deepEqual([g.atk,g.hp],[x.goldAtk,x.goldHp]);}
- assert.deepEqual(NEUTRALS.filter(c=>c.requiresTribe).map(c=>[c.name,c.requiresTribe]),[['变装盗墓贼','亡灵'],['坎格尔的学徒','机械'],['护猪牧人','野猪人']]);assert.equal(CARDS.length,103);
+ assert.deepEqual(NEUTRALS.filter(c=>c.requiresTribe).map(c=>[c.name,c.requiresTribe]),[['变装盗墓贼','亡灵'],['坎格尔的学徒','机械'],['护猪牧人','野猪人']]);assert.equal(CARDS.length,209);
 });
 test('all eight tribe switches: shop, refresh, discovery, random draw and chest share lobby rules independently of player board',()=>{
  const gates=['机械','野猪人','亡灵'];for(let mask=0;mask<8;mask++){
@@ -41,7 +41,7 @@ test('lobby is selected once per game, seeded by default; explicit empty lobby c
  const out=runGame(17,Array(8).fill(planner),{record:false});assert.equal(out.activeTribes.length,5);assert.deepEqual(out,runGame(17,Array(8).fill(planner),{record:false}));
 });
 test('three deterministic full lobbies actually play each conditional neutral only when its required tribe is enabled',()=>{
- for(const [seed,tag] of [[2,'robber'],[37,'kangor'],[15,'herder']]){const c=card(tag),g=runGame(seed,Array(8).fill(planner),{auditStock:true});assert.ok(g.activeTribes.includes(c.requiresTribe));
+ for(const [seed,tag,activeTribes] of [[0,'robber',['亡灵']],[2,'kangor',['机械']],[5,'herder',['野猪人']]]){const c=card(tag),g=runGame(seed,Array(8).fill(planner),{auditStock:true,activeTribes});assert.ok(g.activeTribes.includes(c.requiresTribe));
  assert.ok(g.history.some(h=>h.recruit.some(r=>r.decisions.some(d=>d.action.startsWith('play:')&&d.card?.replace('金色·','')===c.name))));}
 });
 test('patron fills the seventh spot once; traveler gets a ticket for surviving (not merely winning)',()=>{

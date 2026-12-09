@@ -41,7 +41,7 @@ test('persistent draws reach the documented health tiebreak, not a false battle 
 });
 test('agent sees only its seat, and all replayed gold changes and eliminations reconcile',()=>{
   const wrapper={...planner,act(v,a,r){
-    assert.deepEqual(Object.keys(v).sort(),['turn','seat','hero','hp','tier','gold','cost','hand','board','shop','discover','undeadAtk','activeTribes','lastBattle','gemAtk','gemHp','spellAtk','spellHp','clock','turnSpent','capBonus','goldPlayed'].sort());
+    assert.deepEqual(Object.keys(v).sort(),['turn','seat','hero','hp','tier','gold','cost','hand','board','shop','discover','undeadAtk','activeTribes','lastBattle','gemAtk','gemHp','spellAtk','spellHp','clock','turnSpent','capBonus','goldPlayed','damageTaken','shopBuffs','fodderQueue','freeRolls','armor','power','paired','beastBonus','tavernCasts','elementsPlayed','elementShopBuff','stonePowers'].sort());
     const result=planner.act(v,a,r); v.hp=999;v.board.length=0;return result;
   }};
   const g=runGame(12,Array(8).fill(wrapper));
@@ -52,9 +52,12 @@ test('agent sees only its seat, and all replayed gold changes and eliminations r
       for(const d of rec.decisions){assert.equal(d.goldBefore,gold);gold=d.goldAfter;assert.ok(gold>=0);}
       assert.equal(gold,rec.end.gold);
       const battle=round.battles.find(x=>x.left===rec.seat||(!x.ghost&&x.right===rec.seat));
-      assert.ok(battle);const side=Number(battle.left!==rec.seat);
-      const loss=battle.winner===1-side?battle.damage:0;
-      assert.equal(round.hp[rec.seat],Math.max(0,rec.start.hp-loss));
+      const selfDamage=[...rec.decisions.flatMap(d=>d.events),...rec.automatic].filter(e=>e.type==='hero-damage'&&!e.rewound).reduce((n,e)=>n+e.amount-(e.absorbed??0),0);
+      const healing=rec.decisions.filter(d=>d.action.startsWith('discover:')&&d.card==='守门人').length*6;
+      assert.equal(rec.end.hp,rec.start.hp-selfDamage+healing);
+      if(!battle)assert.ok(rec.end.hp<=0||round.hp.filter(x=>x>0).length<=1);
+      const loss=battle&&battle.winner===1-Number(battle.left!==rec.seat)?battle.damage:0;
+      assert.equal(round.hp[rec.seat],Math.max(0,rec.end.hp-Math.max(0,loss-rec.end.armor)));
     }
   }
   assert.equal(g.history.at(-1).hp.filter(n=>n>0).length,1);
@@ -64,7 +67,7 @@ const empty=()=>({tier:1,shop:[],board:[],hand:[],discover:[]});
 function take(stock,base){const u=stock.draw(c=>c.name===base.name,()=>0);assert.ok(u);return u;}
 test('shops reserve finite stock; frozen cards stay reserved; reroll and elimination return each copy',()=>{
   const pool=new Stock(),a=empty(),b=empty(),base=CARDS[0];
-  fillShop(a,pool,()=>0);assert.equal(a.shop.length,3);const frozen=a.shop[0];
+  fillShop(a,pool,()=>0);assert.equal(a.shop.length,4);assert.equal(a.shop.filter(c=>c.kind==='spell').length,1);const frozen=a.shop[0];
   for(let i=3;i<COPIES[1];i++)b.board.push(take(pool,base));
   assert.equal(pool.draw(c=>c.name===base.name,()=>0),null);
   fillShop(a,pool,()=>0);assert.equal(a.shop[0],frozen);pool.verify([a,b]);

@@ -1,9 +1,21 @@
 // A deliberately small, fixed ruleset, not the live game's card database.
 import {QUILBOARS} from './quilboar.mjs';
+import {DEMONS} from './demon-cards.mjs';
+import {DRAGONS} from './dragon-cards.mjs';
+import {BEASTS} from './beast-cards.mjs';
+import {MECHS} from './mech-cards.mjs';
+import {ELEMENTALS} from './elemental-cards.mjs';
 import {UNDEAD} from './undead.mjs';
 import {NEUTRALS} from './neutral.mjs';
 import {PIRATES} from './pirate-cards.mjs';
-export const RULESET = 'mini-tavern-v7-quilboars-37.2';
+export const RULESET = 'mini-tavern-v14-capped-damage-45hp';
+export const BASE_HERO_HP = 45;
+export const startingHealth = hero => BASE_HERO_HP + (hero==='warden'?6:0);
+// Count actual living heroes after recruitment; a ghost is never a fifth player.
+// null denotes uncapped and survives JSON replay serialization.
+export function combatDamageCap(turn,alive){
+  return alive<=4 ? null : turn<=3 ? 5 : turn<=7 ? 10 : 15;
+}
 export const COST = [null, 5, 7, 8, 9, 10];
 export const HEROES = [
   {id:'warden', name:'守门人', perk:'初始多 6 点生命'},
@@ -20,7 +32,7 @@ const rows = [
  ['镀铬哨兵','机械',5,7,7,'shield'],['深洋祭司','鱼人',5,8,8,'growth'],['苔原巨兽','野兽',5,7,12,'taunt'],
  ['熔炉核心','机械',6,10,12,'growth'],['洋流将军','鱼人',6,10,10,'shield'],['山脊巨兽','野兽',6,12,15,'taunt'],
 ];
-export const CARDS = [...rows.map(([name,tribe,tier,atk,hp,tag])=>({name,tribe,tier,atk,hp,tag})),...UNDEAD.filter(c=>c.tier<=6),...PIRATES.filter(c=>c.tier<=6),...NEUTRALS.filter(c=>c.tier<=6),...QUILBOARS.filter(c=>c.tier<=6)];
+export const CARDS = [...rows.map(([name,tribe,tier,atk,hp,tag])=>({name,tribe,tier,atk,hp,tag})),...UNDEAD.filter(c=>c.tier<=6),...PIRATES.filter(c=>c.tier<=6),...NEUTRALS.filter(c=>c.tier<=6),...QUILBOARS.filter(c=>c.tier<=6),...DEMONS.filter(c=>c.tier<=6),...ELEMENTALS.filter(c=>c.tier<=6),...MECHS.filter(c=>c.tier<=6),...BEASTS.filter(c=>c.tier<=6),...DRAGONS.filter(c=>c.tier<=6)];
 export function rng(seed) {
   let n=seed>>>0;
   return ()=>{ n=(n+0x6D2B79F5)>>>0; let x=Math.imul(n^(n>>>15),1|n);

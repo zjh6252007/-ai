@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {UNDEAD,SKELETON,RITUAL,battlecry,castRitual} from './undead.mjs';
 import {fight,legal,observe,runGame} from './engine.mjs';
 import {CARDS,rng} from './rules.mjs';
-import {Stock,acquire,fillShop,clearShop,release} from './stock.mjs';
+import {Stock,acquire,fillShop,clearShop,release,tavernSpells} from './stock.mjs';
 import {planner} from './agents.mjs';
 const by=id=>({...UNDEAD.find(c=>c.id===id)});
 const rider=()=>by('BG25_001'),bone=()=>by('BG28_300'),spider=()=>by('BG25_011'),skull=()=>by('BG25_022'),garg=()=>by('BG37_041');
@@ -16,7 +16,7 @@ function simulate(board,bonus=0,r=()=>0){
   return result;
 }
 test('catalog: first five Undead unchanged; expanded normal pool excludes spells and tokens',()=>{
-  assert.equal(CARDS.length,103);
+  assert.equal(CARDS.length,209);
   assert.deepEqual(CARDS.filter(c=>c.tribe==='亡灵').slice(0,5).map(c=>[c.name,c.tier,c.atk,c.hp]),
     [['复活的骑兵',1,2,1],['无害的骨颅',1,1,1],['死亡群居蛛魔',2,1,4],['血色骷髅',2,2,1],['巡逻石像鬼',2,3,3]]);
   assert.ok(!CARDS.some(x=>[RITUAL.id,SKELETON.id].includes(x.id)));
@@ -61,7 +61,7 @@ test('Gargoyle: one/two spells to hand, hand cap respected, generation is not ca
 });
 test('Ritual: free cast, exact Undead targets, independent shop slot costs 1 at tier 3, no minion stock cost',()=>{
   const s=new Stock(),p=player();p.gold=1;fillShop(p,s,rng(0));assert.ok(!p.shop.some(x=>x.id===RITUAL.id));
-  clearShop(p,s);p.tier=3;fillShop(p,s,()=>0);const ix=p.shop.findIndex(x=>x.id===RITUAL.id);
+  clearShop(p,s);p.tier=3;const spells=tavernSpells(3,s.active);fillShop(p,s,()=>(spells.indexOf(RITUAL)+.5)/spells.length);const ix=p.shop.findIndex(x=>x.id===RITUAL.id);
   assert.deepEqual(legal(p).filter(x=>x.startsWith('buy:')),['buy:'+ix]);release(p,s);s.verify([]);
   p.shop=[rider()];p.board=[{...wall},skull()];p.hand=[{...RITUAL}];p.gold=0;
   assert.deepEqual(legal(p).filter(x=>x.startsWith('cast:')),['cast:0:board:1','cast:0:shop:0']);

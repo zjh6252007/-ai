@@ -93,7 +93,7 @@ test('Seven-star Golem copies current stats only, golden doubles them, strikes s
  const clean=duel(seat([card('prison')]),enemy(8,1));assert.equal(clean.hits.length,1);assert.equal(clean.hits[0].attacker,GOLEM.name);
 });
 test('full audited games buy/discover and play all 18 standard boars; no tier seven in any shop or discovered choice',()=>{
- const played=new Set();for(const seed of [0,1,2,3,9]){const g=runGame(seed,Array(8).fill(planner),{auditStock:true});for(const h of g.history)for(const rec of h.recruit){for(const c of rec.start.shop)assert.ok(c.tier<=6);for(const d of rec.decisions){
+ const played=new Set();for(const seed of [0,1,2,23]){const g=runGame(seed,Array(8).fill(planner),{auditStock:true,activeTribes:['野猪人']});for(const h of g.history)for(const rec of h.recruit){for(const c of rec.start.shop)assert.ok(c.tier<=6);for(const d of rec.decisions){
  if(d.action.startsWith('play:'))played.add(d.card.replace('金色·',''));assert.ok(!d.shopAfter?.includes('囚牢恶霸')&&!d.events.some(e=>e.options?.includes('囚牢恶霸')));}}}
  for(const c of QUILBOARS.filter(c=>c.tier<7))assert.ok(played.has(c.name),c.name);
 });

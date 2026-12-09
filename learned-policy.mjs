@@ -2,6 +2,8 @@
 import {createHash} from 'node:crypto';
 import {RULESET} from './rules.mjs';
 import {price} from './undead.mjs';
+import {OBJECTIVE,rankReward} from './top4-objective.mjs';
+export {rankReward};
 export const SCHEMA='rank-selfplay-v1', DIM=4096, EPS=.06;
 const OPS=['end','freeze-end','level','roll','buy','sell','play','cast','activate','discover','hero','order'];
 const keys=['taunt','divine','reborn','wind','venom','resilient','stealth'];
@@ -19,14 +21,17 @@ function facts(v){
   Number(v.board.length===7),Number(!v.board.length),Number(!v.hand.length),Number(v.gold<3),Number(v.gold>=3),Number(v.gold>=6),Number(v.tier<6&&v.gold>=v.cost),
   Number(v.hand.some(unit)),Math.min(1,v.clock?.remainingMs/100000||0),stat(Math.max(0,...a.map(c=>c.atk))),stat(Math.max(0,...a.map(c=>c.hp))),
   a.filter(c=>price(c)<=v.gold).length/7,Number(v.turn<=3),Number(v.turn>=8),Number(v.board.length<4),Number(v.hp<15),Math.min(3,(v.gemAtk??0)/5)];
- return {own,types,ctx};
+ return {own,types,ctx,tavernCasts:v.tavernCasts??0};
 }
 function describe(f,base,op,c,o,role){if(!c)return;
  put(f,base,1);put(f,base+1,stat(c.atk));put(f,base+2,stat(c.hp));put(f,base+3,(c.tier??0)/7);
  put(f,base+4,Number(!!c.golden));put(f,base+5,Number(c.kind==='spell'));put(f,base+6,Number(c.kind==='chest'));
  put(f,base+7,Math.min(2,o.own.get(c.name)??0)/2);put(f,base+8,Number((o.own.get(c.name)??0)>=2));
  for(let i=0;i<keys.length;i++)put(f,base+9+i,Number(!!c[keys[i]]||c.tag===keys[i]||(keys[i]==='divine'&&c.tag==='shield')));
- let same=0;for(const t of c.tribes??[c.tribe]){const i=tribes.indexOf(t);if(i>=0){put(f,base+16+i,1);same=Math.max(same,o.types.get(t)??0);}}
+ let same=0;for(const t of c.tribes??[c.tribe]){const i=tribes.indexOf(t);if(i>=0)put(f,base+16+i,1);
+  else if(t==='恶魔'||t==='元素')put(f,hashed(op+'/'+role+'/tribe/'+t),1);
+  if(t)same=Math.max(same,o.types.get(t)??0);}
+ if(c.tag==='ucha')put(f,hashed(op+'/'+role+'/ucha-spells'),stat(o.tavernCasts));
  put(f,base+23,same/7);put(f,hashed(op+'/'+role+'/'+cardID(c)),1);
 }
 export function actionFeatures(v,allowed){
@@ -35,7 +40,8 @@ export function actionFeatures(v,allowed){
   const c=op==='buy'?v.shop[i]:op==='sell'||op==='activate'?v.board[i]:op==='discover'?v.discover[i]:op==='play'||op==='cast'?v.hand[i]:null;
   describe(f,off+32,op,c,obs,'from');if(op==='buy')put(f,off+26,price(c)/5);
   if(zone){put(f,hashed(op+'/zone/'+zone),1);if(zone==='mode')put(f,hashed(op+'/mode/'+j),1);else{
-   describe(f,off+60,op,v[zone]?.[j],obs,'to');if(k!==undefined)describe(f,off+90,op,v[zone]?.[k],obs,'to2');}}
+   describe(f,off+60,op,(zone==='magnet'?v.board:v[zone])?.[j],obs,'to');if(k==='reborn'||k==='wind')put(f,hashed(op+'/choice/'+k),1);
+   else if(k!==undefined)describe(f,off+90,op,v[zone]?.[k],obs,'to2');}}
   return f;
  });
 }
@@ -64,12 +70,16 @@ export function actor(model,learn=false){const trace=learn?new Float64Array(DIM)
     out.push(rest.splice(choose(rows,r).index,1)[0]);}return out.concat(rest);}
  };
 }
-export function rankReward(place){if(!Number.isInteger(place)||place<1||place>8)throw Error('invalid placement');return (4.5-place)/3.5;}
-export function update(model,rank,seats){
+export function update(model,rank,seats,learningSeats=[0,1,2,3,4,5,6,7]){
  if(rank.length!==8||new Set(rank).size!==8||rank.some(x=>!Number.isInteger(x)||x<0||x>7)||seats.length!==8)throw Error('invalid eight-seat rank');
- const g=new Float64Array(DIM);let norm=0;for(let place=0;place<8;place++){const t=seats[rank[place]].trace,R=rankReward(place+1)/8;if(t?.length!==DIM)throw Error('missing seat trajectory');
+ const learners=new Set(learningSeats);
+ if(!learners.size||learners.size!==learningSeats.length||learningSeats.some(s=>!rank.includes(s)))throw Error('invalid learning seats');
+ const g=new Float64Array(DIM);let norm=0;for(let place=0;place<8;place++){if(!learners.has(rank[place]))continue;
+  const t=seats[rank[place]].trace,R=rankReward(place+1)/learners.size;if(t?.length!==DIM)throw Error('missing seat trajectory');
   for(let j=0;j<DIM;j++)g[j]+=R*t[j];}
  for(const x of g)norm+=x*x;const clip=Math.min(1,10/(Math.sqrt(norm)||1)),t=++model.games;
+ model.rewardObjective=OBJECTIVE;
+ model.rewardFromGame??=t; // One-based: earlier games in a legacy checkpoint used linear rank rewards.
  const a=1-Math.pow(.9,t),b=1-Math.pow(.999,t);
  for(let j=0;j<DIM;j++){const x=g[j]*clip;model.m[j]=.9*model.m[j]+.1*x;model.v[j]=.999*model.v[j]+.001*x*x;
  model.w[j]+=model.lr*(model.m[j]/a)/(Math.sqrt(model.v[j]/b)+1e-8);}

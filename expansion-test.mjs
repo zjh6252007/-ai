@@ -105,9 +105,9 @@ test('special-only Salvager: normal takes left, golden takes neighbours, preserv
     assert.deepEqual([x.name,x.atk,x.hp,x.rituals,x.reborn],[a.name,11,9,2,true]);}
   assert.ok(!attack([u('salvager'),u('salvager',true)]).events.some(e=>e.type==='salvager-destroy'));
 });
-test('two full audited undead lobbies actually play all 20 normal-pool Undead and never offer the special-only seventh tier',()=>{
+test('full audited undead lobbies actually play all 20 normal-pool Undead and never offer the special-only seventh tier',()=>{
   const played=new Set();
-  for(let seed=0;seed<2;seed++){
+  for(const seed of [0,1,2,3,6]){
     const g=runGame(seed,Array(8).fill(planner),{activeTribes:['亡灵'],auditStock:true});
     assert.equal(new Set(g.rank).size,8);
     for(const h of g.history)for(const rec of h.recruit){

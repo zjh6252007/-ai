@@ -1,5 +1,7 @@
 import {readFileSync,writeFileSync} from 'node:fs';
 import {actor,weightHash} from './learned-policy.mjs';
+import {turn24} from './scheduled-level.mjs';
+import {CURVE_ID,curveBuyer} from './curve-buyer.mjs';
 import {loadModel} from './selfplay.mjs';
 import {runGame,fight} from './engine.mjs';
 import {planner,baseline,greedy} from './agents.mjs';
@@ -7,10 +9,18 @@ import {label} from './stock.mjs';
 import {HEROES} from './rules.mjs';
 import {UNDEAD,RITUAL,TOMBS,PACK} from './undead.mjs';
 import {QLIST,QUILBOARS,GOLEM} from './quilboar.mjs';
+import {DLIST,isDemon,STAFF,MADNESS,FODDER} from './demon-cards.mjs';
+import {dragonCards,isDragon} from './dragon-cards.mjs';
+import {beastCards,isBeast} from './beast-cards.mjs';
+import {mechCards,isMech} from './mech-cards.mjs';
+import {elementalCards,isElemental} from './elemental-cards.mjs';
 import {NLIST,NEUTRALS,TRIBES} from './neutral.mjs';
-import {Stock} from './stock.mjs';
+import {Stock,tavernSpells} from './stock.mjs';
+import {SPELLS} from './spell-cards.mjs';
+import {pairedSpellsDemo} from './spell-demos.mjs';
+const showSpell=c=>console.log(c.id+' | '+c.tier+'星 '+c.name+' | '+c.cost+(c.tag==='dig'?'生命':'金')+' | '+c.text+(c.requiresTribe?' | 本局需开'+c.requiresTribe:'')+(c.duos?' | 双打':'')+(c.tier===7?' | 仅特殊来源':''));
 import {LIST,BOUNTIES,TOUCH,CHEST} from './pirate-cards.mjs';
-import {timerDemo,chestDemo,bountyLoopDemo} from './demos.mjs';
+import {timerDemo,chestDemo,bountyLoopDemo,sargerasDemo} from './demos.mjs';
 
 const args=process.argv.slice(2), cmd=args.shift()??'game';
 function opt(key,def){const i=args.indexOf('--'+key);if(i<0)return def;
@@ -19,6 +29,19 @@ function num(key,def,min,max){let n=Number(opt(key,def));if(!Number.isSafeIntege
 const hero=id=>HEROES.find(x=>x.id===id).name;
 const verb={freeze:'冻结',move:'换位',activate:'发动',level:'升本',roll:'刷新',buy:'购买',cast:'施放',play:'打出',sell:'出售',end:'结束',discover:'发现选择','freeze-end':'冻结并结束'};
 function seaEvent(e){
+  if(['coiler-summon','rat-summon','turtle-summon','cub-summon','monkey-summon','tabby-summon'].includes(e.type))return e.source+' 召唤 '+(e.name??e.card);
+  if(['dragon-gain','beast-spell','gryphon-gain','loti-seven','chameleon-copy'].includes(e.type))return e.source+' → '+e.card;
+  if(e.type==='magnetize')return e.source+(e.mirrored?' 复制吸附到 ':' 磁力吸附到 ')+e.target;
+  if(e.type==='prototype-summon'||e.type==='astral-summon'||e.type==='microbot-summon')return e.source+' 召唤 '+(e.name??e.card)+(e.atk!==undefined?' '+e.atk+'/'+e.hp:'');
+  if(e.type==='magnetic-reward'||e.type==='mech-spell')return e.source+'：'+(e.fit?'获得':'手满，失去')+e.card;
+  if(e.type==='obsidian-rally')return e.source+' 的进击对 '+e.target+' 造成 '+e.amount+' 点伤害';
+  if(e.type==='combat-cast')return e.source+' 施放闪亮的戒指（+'+e.atk+'/+'+e.hp+'）';
+  if(e.type==='dragon-mission')return e.source+' 达成使命，永久获得圣盾';
+  if(e.type==='shield-lost')return e.source+' 失去圣盾';
+  if(e.type==='hero-damage')return e.source+'：英雄受到 '+e.amount+' 点伤害'+(e.rewound?'（已回溯）':'');
+  if(e.type==='fodder')return e.source+' 吞食恶魔饲料：+'+e.atk+'/+'+e.hp;
+  if(e.type==='consume')return e.source+' 吞食 '+e.target+(e.factor===2?'（双倍属性）':'');
+  if(e.type==='golden-demon'||e.type==='demon-spell-gain')return e.source+'：'+(e.fit?'获得':'手满，失去')+(e.type==='golden-demon'?'金色·':'')+e.card;
   if(e.type==='chest-gain')return e.fit?'获得上锁宝箱（5 回合）':'手牌已满，未获得宝箱';
   if(e.type==='chest-tick')return '上锁宝箱：剩 '+e.left+' 回合';
   if(e.type==='chest-open')return '宝箱开启：酒馆 '+e.openingTier+' 星 → 金色·'+e.card+'（'+e.tier+' 星）';
@@ -43,9 +66,10 @@ function show(g,seat,focus){
     const rec=h.recruit.find(x=>x.seat===seat);
     if(!rec){if(focus)console.log('该席位已淘汰');continue;}
     const b=h.battles.find(b=>b.left===seat || (!b.ghost && b.right===seat));
-    const side=Number(b.left!==seat), opp=(side?b.left:b.right)+1;
-    const res=b.winner===-1?'平局':b.winner===side?'胜，造成 '+b.damage+' 伤害':'负，受到 '+b.damage+' 伤害';
-    console.log('回合 '+String(h.turn).padStart(2)+' | '+rec.start.gold+' 金 | 酒馆 '+rec.end.tier+' | 对 '+opp+' 号'+(b.ghost?'的残影':'')+'：'+res+' | 生命 '+rec.start.hp+' → '+h.hp[seat]);
+    const side=b?Number(b.left!==seat):0;
+    const outcome=b?'对 '+((side?b.left:b.right)+1)+' 号'+(b.ghost?'的残影':'')+'：'+(b.winner===-1?'平局':b.winner===side?'胜，造成 '+b.damage+' 伤害':'负，受到 '+b.damage+' 伤害'):rec.end.hp<=0?'招募阶段淘汰':'无需战斗';
+    const capped=b?.rawDamage>b?.damage?'（原始 '+b.rawDamage+'，封顶 '+b.damageCap+'）':'';
+    console.log('回合 '+String(h.turn).padStart(2)+' | '+rec.start.gold+' 金 | 酒馆 '+rec.end.tier+' | '+outcome+capped+' | 生命 '+rec.start.hp+' → '+h.hp[seat]);
     if(focus){
       console.log('  商店：'+rec.start.shop.map(x=>x.name).join('、'));
       for(const d of rec.decisions){
@@ -70,9 +94,9 @@ function show(g,seat,focus){
       }
       if(rec.clock)console.log('  招募'+(rec.clock.reason==='timeout'?'到时':'结束')+'：'+rec.clock.endedAtMs/1000+' / 100 秒，'+rec.clock.actions+' 次操作，剩 '+rec.end.gold+' 金');
       for(const e of rec.automatic??[])if(seaEvent(e))console.log('    '+seaEvent(e));
-      for(const e of b.events??[])if(e.team===side&&seaEvent(e))console.log('    战斗：'+seaEvent(e));
+      for(const e of b?.events??[])if(e.team===side&&seaEvent(e))console.log('    战斗：'+seaEvent(e));
       console.log('  从左到右：'+rec.end.board.map(x=>label(x)+' '+x.atk+'/'+x.hp).join('，'));
-      for(const e of b.events??[])if(e.team===side && ['reborn','bonehead-summon','ritual-summon','scarlet-buff'].includes(e.type)){
+      for(const e of b?.events??[])if(e.team===side && ['reborn','bonehead-summon','ritual-summon','scarlet-buff'].includes(e.type)){
         const info={'reborn':'复生','bonehead-summon':'自身亡语召唤','ritual-summon':'仪式亡语召唤','scarlet-buff':'亡语强化'};
         console.log('    第 '+e.hit+' 次交锋：'+e.source+' → '+info[e.type]+' '+(e.type==='scarlet-buff'?e.target+' +'+e.attack+'/+'+e.health:e.name+' '+e.atk+'/'+e.hp));
       }
@@ -84,10 +108,25 @@ function show(g,seat,focus){
 try{
   const seed=num('seed',42,0,4294967295);
   const arg=opt('tribes',null),activeTribes=arg===null?undefined:arg==='无'?[]:arg.split(/[,，、]/).map(t=>t.trim());
-  if(cmd==='pool'){const s=new Stock(activeTribes??TRIBES);console.log('本局种族：'+(s.active.join('、')||'仅中立'));
+  if(cmd==='spells'){const s=new Stock(activeTribes??TRIBES);
+    const list=tavernSpells(num('tier',6,1,6),s.active,args.includes('--paired'));list.forEach(showSpell);
+    console.log('符合条件的常规法术：'+list.length+' 张。');
+    if(args.includes('--special'))SPELLS.filter(c=>c.tier===7).forEach(showSpell);
+  }else if(cmd==='pool'){const s=new Stock(activeTribes??TRIBES,args.includes('--paired'));console.log('本局种族：'+(s.active.join('、')||'仅中立'));
     for(const c of NEUTRALS.filter(c=>c.requiresTribe))console.log(c.name+'（'+c.requiresTribe+'）：'+(s.left.has(c.name)?'入池':'排除'));
     console.log('常规野猪人：'+s.cards.filter(c=>c.tribe==='野猪人').length+' 种；囚牢恶霸（7星）：仅特殊来源。');
+    console.log('常规恶魔：'+s.cards.filter(isDemon).length+' 种；萨格拉斯的勇士（7星）：仅特殊来源。');
+    console.log('常规龙：'+s.cards.filter(isDragon).length+' 种（含双种族）；黑曜石掠夺者（7星）：仅特殊来源。');
+    console.log('常规野兽：'+s.cards.filter(isBeast).length+' 种；坚韧的科多兽（7星）：仅特殊来源。');
+    console.log('常规机械：'+s.cards.filter(isMech).length+' 种（含双种族）；极性B-Box拳手（7星）：仅特殊来源。');
+    console.log('常规元素：'+s.cards.filter(isElemental).length+' 种（含双种族）；石器时代顽石（7星）：仅特殊来源。');
     console.log('可用普通随从：'+s.cards.length+' 种。');
+  }else if(cmd==='paired-spells-demo'){
+    const d=pairedSpellsDemo(seed);console.log('双人招募演示：'+d.played.join(' → ')+'。');
+    console.log('自己的手牌：'+d.me.join('、')+'；队友收到：'+d.partner.join('、')+'。');
+  }else if(cmd==='demon-demo'){
+    const d=sargerasDemo();console.log('特殊场景：萨格拉斯的勇士（7星，不进常规酒馆）。');
+    console.log('酒馆中的'+d.name+'：'+d.before.join('/')+' → 战吼后 '+d.afterCry.join('/')+' → 战斗亡语后 '+d.afterDeath.join('/')+'。');
   }else if(cmd==='golem-demo'){
     const boss={...QUILBOARS.find(c=>c.tag==='prison')};
     const b=fight({tier:6,board:[boss]},{tier:6,board:[{name:'测试对手',tier:1,atk:9,hp:26}]},()=>0,true);
@@ -115,23 +154,30 @@ try{
       if(e.type==='salvaged-copy')console.log('亡语召回复制：'+e.name+' '+e.atk+'/'+e.hp+'，保留仪式层数 '+e.rituals+'（攻击含本局亡灵加成）');
     }
   }else if(cmd==='cards'){
+    SPELLS.forEach(showSpell);
+    for(const c of dragonCards)console.log(c.id+' | '+c.name+' | '+c.tier+'星 '+(c.tribes??[c.tribe]).join('/')+' '+c.atk+'/'+c.hp+' | '+c.text+' 金色：'+c.goldText+(c.kind==='token'?' | 衍生随从':c.tier===7?' | 仅特殊来源':''));
+    for(const c of beastCards)console.log(c.id+' | '+c.name+' | '+c.tier+'星 野兽 '+c.atk+'/'+c.hp+' | '+c.text+' 金色：'+c.goldText+(c.kind==='token'?' | 衍生随从':c.tier===7?' | 仅特殊来源':''));
+    for(const c of mechCards)console.log(c.id+' | '+c.name+' | '+c.tier+'星 '+(c.tribes??[c.tribe]).join('/')+' '+c.atk+'/'+c.hp+' | '+c.text+' 金色：'+c.goldText+(c.duos?' | 双打':'')+(c.tier===7||c.kind==='token'?' | 仅特殊来源':''));
+    for(const c of elementalCards)console.log(c.id+' | '+c.name+' | '+c.tier+'星 元素 '+c.atk+'/'+c.hp+' | '+c.text+(c.duos?' | 双打':'')+(c.tier===7||c.stockCopies===0?' | 仅特殊来源':''));
+    for(const c of DLIST)console.log(c.id+' | '+c.name+' | '+c.tier+'星 '+c.tribes.join('/')+' '+c.atk+'/'+c.hp+' | '+c.text+' 金色：'+c.goldAtk+'/'+c.goldHp+' '+c.goldText+(c.tier===7?' | 仅特殊来源':''));
+    console.log(FODDER.name+' | 衍生随从 2/2 | 在酒馆中喂给随机友方恶魔，并补位。');
     for(const u of UNDEAD)console.log(u.id+' | '+u.name+' | '+u.tier+'星 | '+u.atk+'/'+u.hp+'，金色 '+2*u.atk+'/'+2*u.hp+(u.tier===7?' | 仅特殊来源，不进常规酒馆':'')+(PACK.find(x=>x.id===u.id)?' | '+PACK.find(x=>x.id===u.id).text:''));
-    console.log(RITUAL.id+' | '+RITUAL.name+' | 3星酒馆法术 | 买价1金，施放不另付费 | 使一个亡灵获得亡语：召唤两个1/1的骷髅。');
-    console.log(TOMBS.id+' | '+TOMBS.name+' | 4星酒馆法术 | 买价2金 | 当回合打出本次发现的亡灵才会死亡。');
     for(const c of QLIST)console.log(c.id+' | '+c.name+' | '+c.tier+'星 野猪人 '+c.atk+'/'+c.hp+' | '+c.text+' 金色：'+c.goldAtk+'/'+c.goldHp+' '+c.goldText+(c.tier===7?' | 仅特殊来源':''));
     for(const c of NLIST)console.log(c.id+' | '+c.name+' | '+c.tier+'星 中立 '+c.atk+'/'+c.hp+' | '+c.text+' 金色：'+c.goldText+(c.requiresTribe?' | 仅'+c.requiresTribe+'对局':'')+(c.tier===7?' | 仅特殊来源':''));
     for(const c of LIST)console.log(c.id+' | '+c.name+' | '+c.tier+'星 '+c.tribes.join('/')+' | '+c.atk+'/'+c.hp+' | '+c.text+' 金色：'+c.goldAtk+'/'+c.goldHp+' '+c.goldText+(c.tier===7?' | 仅特殊来源':''));
-    for(const [i,c] of BOUNTIES.entries())console.log(c.name+' | 3星酒馆法术 | 2金 | '+['四个友方随从各 +4 生命','四个友方随从各 +4 攻击','最左边随从 +6/+6','随机获得一张己方最多随从类型的随从','获得 2 金'][i]);
     console.log(CHEST.name+' | 衍生 | 回合末倒数5次，按开启时酒馆等级或以下获得一张金色随从。');
-    console.log(TOUCH.name+' | '+TOUCH.tier+'星酒馆法术 | 随机将酒馆中一个普通随从变成金色。');
   }else if(cmd==='game'||cmd==='replay'){
     let seat=num('seat',1,1,8)-1, focus=num('round',0,0,60);
     let g;
     if(cmd==='game'){
-      const mode=opt('policy','learned');if(!['learned','planner'].includes(mode))throw Error('策略选项为 learned 或 planner');
-      if(mode==='planner'&&args.includes('--model'))throw Error('--model 仅用于 learned 策略');
+      const mode=opt('policy','learned');if(!['learned','planner',CURVE_ID].includes(mode))throw Error('策略选项为 learned、planner 或 '+CURVE_ID);
+      if(mode!=='learned'&&args.includes('--model'))throw Error('--model 仅用于 learned 策略');
       const model=mode==='learned'?loadModel(opt('model',new URL('./trained-model.json',import.meta.url))):null;
-      const seats=Array.from({length:8},()=>model?actor(model):planner);
+      const plan=opt('level-plan','model');if(!['model','2,4'].includes(plan))throw Error('--level-plan: model 或 2,4');
+      const ruleSeat=args.includes('--rule-seat')?num('rule-seat',1,1,8)-1:-1;
+      if((mode===CURVE_ID||ruleSeat>=0)&&plan!=='model')throw Error('固定开局策略不能叠加');
+      const seats=Array.from({length:8},(_,i)=>{if(mode===CURVE_ID||i===ruleSeat)return curveBuyer;
+        const policy=model?actor(model):planner;return plan==='2,4'?turn24(policy):policy;});
       g=runGame(seed,seats,{auditStock:args.includes('--audit-stock'),activeTribes});
       if(model)g.learning={games:model.games,schema:model.schema,sha256:weightHash(model)};
     }else g=JSON.parse(readFileSync(opt('in','example-replay.json'),'utf8'));

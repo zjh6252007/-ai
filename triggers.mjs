@@ -1,20 +1,29 @@
 // Shared dispatch: the recruit/combat adapters supply the board, persistence and summon rules.
-import {QUILBOARS,GOLEM,boarDeath,gained} from './quilboar.mjs';
-import {NEUTRALS,fillMission} from './neutral.mjs';
-import {CARDS,pick} from './rules.mjs';
-import {isUndead,UNDEAD,TOMBS,SKELETON,HAND} from './undead.mjs';
+import {dragonReward} from './dragons.mjs';
+import {boarDeath,gained} from './quilboar.mjs';
+import {fillMission} from './neutral.mjs';
+import {pick} from './rules.mjs';
+import {isUndead,TOMBS,SKELETON,HAND} from './undead.mjs';
 import {pirateDeath} from './piracy.mjs';
-import {PIRATES} from './pirate-cards.mjs';
-const prints=new Map([...CARDS,...UNDEAD,...PIRATES,...NEUTRALS,...QUILBOARS,GOLEM,SKELETON,HAND].map(c=>[c.name,c]));
+import {baseOf} from './stock.mjs';
+import {demonDeath} from './demons.mjs';
+import {mechRattles,mechDeath,mechSummoned} from './mechs.mjs';
+import {beastDeath,beastSummoned,beastAvenge,beastRattles} from './beasts.mjs';
+import {elementDeath} from './elementals.mjs';
 export const multi=u=>u.golden?2:1;
-const native=new Set(['scarlet','bonehead','handless','mummifier','corpse','winter','striker','salvager','wreck','mutineer','kangor','leeroy','ra','champion','piper','piggies']);
-export const hasRattle=u=>native.has(u.tag)||u.rituals>0;
+const native=new Set(['scarlet','bonehead','handless','mummifier','corpse','winter','striker','salvager','wreck','mutineer','kangor','leeroy','ra','champion','piper','piggies','bellimp','illusionist','shadowdancer','sargeras','timeMount','firescale','drakeCaregiver']);
+for(const tag of ['wavelet','freshwater','fireDancer','gentleDjinn','landUpheaver'])native.add(tag);
+export const hasRattle=u=>beastRattles.has(u.tag)||!!u.copiedRattles?.length||native.has(u.tag)||mechRattles.includes(u.tag)||u.modules?.some(s=>mechRattles.includes(s.tag))||u.rituals>0;
+export function coilerSpawnFrom(pool,r){
+  const eligible=pool.filter(c=>c.tag!=='ghastcoiler'&&hasRattle(c));
+  return eligible.length?{...pick(eligible,r),stockCopies:0}:null;
+}
 export function rebornOf(u){
-  const c=prints.get(u.name);if(!c)throw Error('No Reborn template: '+u.name);
+  const c=baseOf(u);if(!c)throw Error('No Reborn template: '+u.name);
   return {...c,golden:!!u.golden,atk:c.atk*multi(u),hp:1,reborn:false,stockCopies:0};
 }
 export function summoned(ctx,card,overflow){
-  if(!overflow)fillMission(ctx);
+  if(!overflow){mechSummoned(ctx,card);beastSummoned(ctx,card);fillMission(ctx);}
   const board=ctx.live();
   for(const u of board){const n=multi(u);
     if(u.tag==='thundering' && u!==card && isUndead(card)){
@@ -32,6 +41,7 @@ export function summoned(ctx,card,overflow){
 }
 export function died(ctx,dead){
   for(const u of ctx.live()){
+    beastAvenge(ctx,u);
     if(u.tag==='crawler' && !u.missionDone){
       ctx.set(u,'progress',(u.progress??0)+1);
       if(u.progress>=18){ctx.set(u,'missionDone',true);ctx.aura(10*multi(u),u,'mission');}
@@ -50,10 +60,19 @@ export function died(ctx,dead){
   }
 }
 export function deathrattle(ctx,u,spawn){
-  boarDeath(ctx,u);pirateDeath(ctx,u);
+  resolveRattle(ctx,u,spawn,u);
+  for(const effect of u.copiedRattles??[]){
+    // Copy the selected text, not the donor body or its stock. The killer remains the host's.
+    resolveRattle(ctx,{...u,...effect,modules:[],rituals:0},spawn,u);
+  }
+}
+function resolveRattle(ctx,u,spawn,owner){
+  if(['timeMount','firescale','drakeCaregiver'].includes(u.tag))dragonReward(ctx,u);
+  beastDeath(ctx,u,spawn);
+  boarDeath(ctx,u);pirateDeath(ctx,u);demonDeath(ctx,u);elementDeath(ctx,u);mechDeath(ctx,u,spawn);
   if(u.tag==='kangor'&&ctx.combat)for(const c of ctx.mechDead.slice(0,2*multi(u)))spawn({...c},'kangor-summon');
   if(u.tag==='ra')for(let i=0;i<multi(u);i++){const c=ctx.six();if(c)ctx.give(c,u,'ra-six');}
-  if(u.tag==='leeroy'&&ctx.combat)ctx.killSource(u);
+  if(u.tag==='leeroy'&&ctx.combat)ctx.killSource(owner);
   const n=multi(u);
   if(u.tag==='scarlet'){
     const a=ctx.live().filter(isUndead);
